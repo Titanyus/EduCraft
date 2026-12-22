@@ -309,6 +309,9 @@ fn current_run(s: &Session) -> RunProps {
         }
         None => {
             let Some(sh) = st.selected_shapes().first().map(|x| (*x).clone()) else { return RunProps::default() };
+            if let Some(sign) = &sh.sign_text {
+                return sign.styles.first().map(|style| style.props.clone()).unwrap_or(RunProps { size: Some(16.0), ..Default::default() });
+            }
             let body = selected_body(st, &sh);
             let para = body.and_then(|t| t.paragraphs.first().cloned()).unwrap_or_default();
             let rp = para.runs.first().map(|r| r.props.clone()).unwrap_or_else(|| para.end_props.clone());
@@ -331,6 +334,9 @@ fn current_para(s: &Session) -> ParaProps {
         }
         None => {
             let Some(sh) = st.selected_shapes().first().map(|x| (*x).clone()) else { return ParaProps::default() };
+            if let Some(sign) = &sh.sign_text {
+                return ParaProps { align: sign.styles.first().and_then(|style| style.align), ..Default::default() };
+            }
             let para = selected_body(st, &sh).and_then(|t| t.paragraphs.first().cloned()).unwrap_or_default();
             (sh, para)
         }

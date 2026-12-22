@@ -224,6 +224,27 @@ fn click(harness: &mut Harness<'static, SlideApp>, p: Pos2) {
     }
 }
 
+#[test]
+fn clicking_a_selected_sign_word_opens_its_choices() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    h.get_by_label("Edit Sign Text");
+    let st = h.state().session.active().unwrap();
+    let shape = st.shape(st.selection.shapes[0]).unwrap();
+    let x = shape.xfrm.unwrap();
+    let sign = shape.sign_text.as_ref().unwrap();
+    let ctx = deckcraft_model::resolve::Ctx::for_slide(&st.doc, st.current_slide().unwrap()).unwrap();
+    let layout = deckcraft_render::sign_text::layout(&ctx, sign);
+    let word = layout.words[0].1;
+    let p = screen(h.state(), x.x + (word.x0 + word.x1) / 2.0, x.y + (word.y0 + word.y1) / 2.0);
+    click(&mut h, p);
+    h.run_steps(3);
+    h.get_by_label("Sign Alternatives");
+    h.get_by_label("Choose a sign library folder first.");
+}
+
 /// The first empty placeholder and the paragraph after Enter keep a list marker and indent.
 #[test]
 fn empty_bullet_preview_follows_click_type_enter_and_toggle() {

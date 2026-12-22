@@ -46,6 +46,11 @@ pub(crate) fn format_run_levels(
     if ids.is_empty() {
         return Err(bad("format", SELECT_TEXT_OR_SHAPE));
     }
+    let ids = crate::cmd::sign_text::format_native(s, ids, |style| f(&mut style.props))?;
+    if ids.is_empty() {
+        return ok();
+    }
+    let st = s.doc()?;
     let cells = st.selection.cells;
     // Effective run props of every level of the selected placeholders, resolved before editing.
     let effective: Vec<(ShapeId, Vec<RunProps>)> = if editing_master(st) {
@@ -233,6 +238,16 @@ pub(crate) fn format_para(s: &mut Session, f: &(dyn Fn(&mut deckcraft_model::tex
     if ids.is_empty() {
         return Err(bad("format", SELECT_TEXT_OR_SHAPE));
     }
+    let ids = crate::cmd::sign_text::format_native(s, ids, |style| {
+        let mut para = deckcraft_model::text::Paragraph::default();
+        para.props.align = style.align;
+        f(&mut para);
+        style.align = para.props.align;
+    })?;
+    if ids.is_empty() {
+        return ok();
+    }
+    let st = s.doc()?;
     let cells = st.selection.cells;
     let on_master = editing_master(st);
     edit_shapes(s, &json!({"ids": ids}), "format", |sh| {

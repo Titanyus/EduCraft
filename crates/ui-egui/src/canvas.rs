@@ -24,6 +24,7 @@ mod media;
 pub(crate) mod picture;
 pub(crate) mod previews;
 mod rulers;
+mod sign_tools;
 pub(crate) mod text_host;
 pub(crate) mod tool;
 
@@ -128,6 +129,9 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         app.canvas_view = view;
         if let Some(response) = response_of(ui, body.resolved.id) {
             context_menu::show(app, ui, &response, ask);
+        }
+        if !app.anim_preview_active() {
+            sign_tools::show(app, ui, &space);
         }
         let bars = CanvasScrollbars::new(Word::plain("Canvas scroll bars"), Bind::given(view), document)
             .bars(ShownBars::Overflowing)

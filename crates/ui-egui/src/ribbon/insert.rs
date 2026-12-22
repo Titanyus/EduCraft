@@ -4,7 +4,7 @@ use super::{Icon, SlideApp, states};
 use craft::keymap::CommandRef;
 use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::pages::ui::TableSizePicker;
-use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu};
+use craft::ui::buttons::{Arrangement, Button, IconButton, SplitButton, SplitMenu};
 use craft::ui::contract::{Bind, BodyCx, Entry, MemoKey, MemoProps, Props as _, Show as _, ShowContainer as _, TooltipSpec, Trigger};
 use craft::ui::display::Divider;
 use craft::ui::menu::{Menu, MenuItem};
@@ -13,11 +13,50 @@ use craft::ui::popover::Popover;
 use craft::ui::primitives::{Glyph, IconSpec};
 use craft::ui::runtime::access::PopupKind;
 use craft::ui::runtime::commands;
+use craft::ui::runtime::env::Word;
 use craft::ui::style::UiTokens;
 use deckcraft_engine::ToolKind;
 use egui::{Color32, Rect, Ui, pos2};
 use serde_json::json;
 use std::sync::OnceLock;
+
+pub(crate) fn signs(_app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    row.group(RibbonGroup::new("signs", tl!("Sign Text"), Icon::TextBox.id().into()), |ui| {
+        Button::command("app.convertSignText")
+            .label(tl!("Sign Text"))
+            .icon(Icon::TextBox.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(!cfg!(target_arch = "wasm32"))
+            .show(ui);
+        Button::command("arrange.frameSelection").label(tl!("Frame Selection")).icon(Icon::Shapes.id()).arrangement(Arrangement::Stacked).show(ui);
+        Button::command(CommandRef::with_params("app.dialog", json!({"id":"signLibrary"})))
+            .label(tl!("Sign Library Folder"))
+            .icon(Icon::Picture.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(!cfg!(target_arch = "wasm32"))
+            .show(ui);
+        Button::command(CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})))
+            .label(tl!("Icon Library"))
+            .icon(Icon::Picture.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(!cfg!(target_arch = "wasm32"))
+            .show(ui);
+    });
+    row.group(RibbonGroup::new("signTypography", tl!("Text"), Icon::TextBox.id().into()), |ui| {
+        for (command, label, icon) in [
+            ("format.grow", "Increase Font Size", Icon::FontGrow),
+            ("format.shrink", "Decrease Font Size", Icon::FontShrink),
+            ("format.bold", "Bold", Icon::Bold),
+            ("format.italic", "Italic", Icon::Italic),
+            ("format.alignLeft", "Align Left", Icon::AlignLeft),
+            ("format.alignCenter", "Center", Icon::AlignCenter),
+            ("format.alignRight", "Align Right", Icon::AlignRight),
+            ("format.justify", "Justify", Icon::Justify),
+        ] {
+            IconButton::command(icon.id(), command).label(Word::plain(tl!(label))).show(ui);
+        }
+    });
+}
 
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
     let entries = [
@@ -170,12 +209,6 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     });
     row.group(RibbonGroup::new("text", tl!("Text"), Icon::TextBox.id().into()), |ui| {
         Button::command("insert.textBox").icon(Icon::TextBox.id()).arrangement(Arrangement::Stacked).show(ui);
-        Button::command("app.convertSignText")
-            .label(tl!("Sign Text"))
-            .icon(Icon::TextBox.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(!cfg!(target_arch = "wasm32"))
-            .show(ui);
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "headerFooter"})))
             .label(crate::i18n::t_flat("Header & Footer"))
             .icon(Icon::HeaderFooter.id())

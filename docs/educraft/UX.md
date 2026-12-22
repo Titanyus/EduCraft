@@ -29,11 +29,23 @@ In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem 
 
 ## Natives Gebärdentextobjekt
 
-Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Einfügen → Sign Text** oder **Convert to Sign Text** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Unter **Optionen → Sign Text → Sign Library Folder** kannst du den gespeicherten Pfad jederzeit ansehen, eintippen, per Ordnerauswahl ändern oder durch Leeren des Feldes zurücksetzen. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein. Zeichenformatierungen wie Schriftfamilie, Größe, Farbe, Fettdruck und Kursivschrift sowie linksbündige, zentrierte und rechtsbündige Absätze bleiben erhalten.
+Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Sign Text** oder **Convert to Sign Text** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du über **Gebärden → Sign Library Folder** oder unter **Optionen → Sign Text → Sign Library Folder**. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
 
-**Edit Sign Text** öffnet Text, Umbruchbreite und Rahmenoption erneut. Für einen manuellen Bildtausch oder ein fehlendes Bild lässt sich dort ein eindeutig vorkommender Ausdruck mit einem bereits eingebetteten Bild verbinden. Mit **Frame Selection** schaltest du den integrierten Rahmen ein. Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
+Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Schriftgröße, Fett, Kursiv und Ausrichtung findest du auch im Tab **Gebärden**.
+
+Am ausgewählten Objekt erscheint ein kleines Werkzeugfenster. Dort kannst du **Edit Sign Text** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält außerdem den separaten Button **Frame Selection**.
+
+Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
 
 Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die automatische Flexionsanalyse ist noch offen.
+
+## Icon-Bibliothek
+
+Öffne in der Desktop-App **Gebärden → Icon Library**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
+
+EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden in der Präsentation gespeichert. Der Gebärdenordner für die automatische Wortzuordnung wird separat ausgewählt.
+
+Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Rescan Folder** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Choose Library Folder…** kannst du stattdessen einen bestehenden Ordner auswählen.
 
 ## Drei Interaktionsebenen (Vorschlag)
 

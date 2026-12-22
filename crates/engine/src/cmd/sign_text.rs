@@ -44,11 +44,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Edit Sign Text",
             [],
             None,
-            "{id?, text?, width?, framed?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, text?, width?, framed?, pictureScale?, wordSpacing?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
         cmd!(query "signtext.inspect", "Inspect Sign Text", [], None, "{id?} → original text, picture annotations and layout options", has_selection, inspect),
+        cmd!(query "signtext.alternatives", "Find Sign Alternatives", [], None,
+            "{id?, start, end, library} → possible images for a word or phrase", has_selection, alternatives),
+        cmd!("signtext.replaceSign", "Replace Sign Image", [], None, "{id?, start, end, library, key} → {id}", has_selection, replace_sign),
     ]
 }
 
@@ -199,6 +202,13 @@ fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) ->
     if let Some(value) = p.get("framed") {
         sign.framed = value.as_bool().ok_or_else(|| bad(command, "framed must be a boolean"))?;
     }
+    if let Some(value) = p.get("pictureScale") {
+        sign.picture_scale =
+            value.as_f64().filter(|v| (0.25..=4.0).contains(v)).ok_or_else(|| bad(command, "picture scale must be between 0.25 and 4"))?;
+    }
+    if let Some(value) = p.get("wordSpacing") {
+        sign.word_spacing = value.as_f64().filter(|v| (0.0..=4.0).contains(v)).ok_or_else(|| bad(command, "word spacing must be between 0 and 4"))?;
+    }
     let unresolved = pictures(doc, p, sign, command)?;
     if let Some(value) = p.get("assign") {
         let phrase = value
@@ -273,7 +283,15 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     if st.selection.target != Target::Slides || p.get("text").is_none() {
         return Err(bad(CREATE, "sign text needs a slide and text"));
     }
-    let mut sign = SignText { text: String::new(), annotations: Vec::new(), styles: Vec::new(), width: 360.0, framed: false };
+    let mut sign = SignText {
+        text: String::new(),
+        annotations: Vec::new(),
+        styles: Vec::new(),
+        width: 360.0,
+        framed: false,
+        picture_scale: 1.0,
+        word_spacing: 1.0,
+    };
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let mut shape = Shape {
         name: "Sign Text".into(),
@@ -322,7 +340,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let x = xfrm_of(&st.doc, &st.selection, &shape);
     shape.xfrm = Some(x);
-    let mut sign = SignText { text, annotations: Vec::new(), styles, width: x.w.clamp(60.0, 4000.0), framed: false };
+    let mut sign =
+        SignText { text, annotations: Vec::new(), styles, width: x.w.clamp(60.0, 4000.0), framed: false, picture_scale: 1.0, word_spacing: 1.0 };
     let mut unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
     if let Some(library) = p.get("library") {
         let path = library.as_str().filter(|p| !p.trim().is_empty()).ok_or_else(|| bad(CONVERT, "specify a local sign-image folder"))?;
@@ -366,9 +385,123 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!(sign))
 }
 
+fn word_target<'a>(sign: &'a SignText, p: &Value, command: &str) -> Result<(std::ops::Range<usize>, Option<&'a str>)> {
+    let start = super::usize_param(p, "start").ok_or_else(|| bad(command, "missing word start"))?;
+    let end = super::usize_param(p, "end").ok_or_else(|| bad(command, "missing word end"))?;
+    let text = sign.text.get(start..end).ok_or_else(|| bad(command, "invalid word range"))?;
+    if let Some(annotation) = sign.annotations.iter().find(|a| a.start >= start && a.end <= end) {
+        return Ok((annotation.start..annotation.end, annotation.pictures.first().map(|p| p.sign_id.as_str())));
+    }
+    let (offset, word) = text.unicode_word_indices().next().ok_or_else(|| bad(command, "no word at this position"))?;
+    let from = start + offset;
+    Ok((from..from + word.len(), None))
+}
+
+/// Applies the regular formatting commands to native sign text and returns the ordinary shapes.
+pub(super) fn format_native(s: &mut Session, ids: Vec<ShapeId>, change: impl Fn(&mut SignStyle)) -> Result<Vec<ShapeId>> {
+    let mut ordinary = Vec::new();
+    for id in ids {
+        let Some(mut shape) = s.doc()?.shape(id).filter(|shape| shape.sign_text.is_some()).cloned() else {
+            ordinary.push(id);
+            continue;
+        };
+        let Some(mut sign) = shape.sign_text.clone() else { continue };
+        let mut complete = Vec::new();
+        let mut cursor = 0;
+        for style in std::mem::take(&mut sign.styles) {
+            if style.start > cursor {
+                complete.push(default_style(cursor, style.start.min(sign.text.len())));
+            }
+            if style.start >= cursor && style.end <= sign.text.len() && style.start <= style.end {
+                cursor = style.end;
+                complete.push(style);
+            }
+        }
+        if cursor < sign.text.len() || complete.is_empty() {
+            complete.push(default_style(cursor, sign.text.len()));
+        }
+        complete.iter_mut().for_each(&change);
+        sign.styles = complete;
+        layout_shape(s, &mut shape, sign, SET, false)?;
+        replace(s, shape, SET)?;
+    }
+    Ok(ordinary)
+}
+
+fn default_style(start: usize, end: usize) -> SignStyle {
+    SignStyle { start, end, props: deckcraft_model::text::RunProps { size: Some(16.0), ..Default::default() }, align: None }
+}
+
+fn alternatives(s: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.alternatives";
+    let id = selected(s, p, command)?;
+    let sign = s.doc()?.shape(id).and_then(|sh| sh.sign_text.as_ref()).ok_or_else(|| bad(command, "select a sign-text object"))?;
+    let (range, current) = word_target(sign, p, command)?;
+    let root = super::str_param(p, "library").ok_or_else(|| bad(command, "choose a sign library folder"))?;
+    let term = sign.text.get(range).ok_or_else(|| bad(command, "invalid word range"))?;
+    Ok(json!(super::sign_library::alternatives(std::path::Path::new(root), term, current)?))
+}
+
+fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.replaceSign";
+    let id = selected(s, p, command)?;
+    let mut shape = s.doc()?.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(command, "select an unlocked sign-text object"))?;
+    let mut sign = shape.sign_text.clone().ok_or_else(|| bad(command, "select a sign-text object"))?;
+    let (range, current) = word_target(&sign, p, command)?;
+    let root = super::str_param(p, "library").ok_or_else(|| bad(command, "choose a sign library folder"))?;
+    let key = super::str_param(p, "key").ok_or_else(|| bad(command, "choose a sign image"))?;
+    let term = sign.text.get(range.clone()).ok_or_else(|| bad(command, "invalid word range"))?;
+    let picture = s.edit(|doc, _| super::sign_library::replace_picture(doc, std::path::Path::new(root), term, current, key))?;
+    sign.annotations.retain(|a| a.end <= range.start || a.start >= range.end);
+    sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures: vec![picture] });
+    sign.annotations.sort_by_key(|a| a.start);
+    layout_shape(s, &mut shape, sign, command, false)?;
+    replace(s, shape, command)?;
+    Ok(json!({"id": id}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_formatting_and_picture_controls_keep_text_and_images_together() -> Result<()> {
+        let mut s = Session::with_new();
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [23, 88, 123, 255].repeat(16) }.to_png();
+        let media = s.edit(|doc, _| doc.add_media("synthetic.png", "image/png", png).ok_or_else(|| bad(CREATE, "cannot add image")))?;
+        let made = s.execute(
+            CREATE,
+            &json!({"text":"Apfel Brot", "width": 500,
+            "annotations":[{"start":0,"end":5,"pictures":[{"signId":"apple","media":media}]}]}),
+        )?;
+        let id = id_param(&made, "id", CREATE)?.ok_or_else(|| bad(CREATE, "no sign text id"))?;
+        let measurements = |s: &Session| -> Result<(f64, f64)> {
+            let st = s.doc()?;
+            let shape = st.shape(id).ok_or_else(|| bad(CREATE, "no shape"))?;
+            let sign = shape.sign_text.as_ref().ok_or_else(|| bad(CREATE, "no sign text"))?;
+            let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(CREATE, "no slide context"))?;
+            let layout = deckcraft_render::sign_text::layout(&ctx, sign);
+            assert_eq!(layout.words.len(), 2);
+            assert_eq!(sign.annotations[0].pictures[0].media, media);
+            assert!(shape.text.is_none());
+            Ok((layout.words[0].1.height(), layout.words[1].1.x0 - layout.words[0].1.x1))
+        };
+        let initial = measurements(&s)?;
+        s.execute("format.size", &json!({"size": 28}))?;
+        s.execute("format.bold", &json!({"on": true}))?;
+        s.execute("format.alignRight", &json!({}))?;
+        let format = s.execute("format.state", &json!({}))?;
+        assert_eq!(format["size"], 28.0);
+        assert_eq!(format["bold"], true);
+        assert_eq!(format["align"], "r");
+        let formatted = measurements(&s)?;
+        assert!(formatted.0 > initial.0);
+        s.execute(SET, &json!({"pictureScale": 0.6, "wordSpacing": 2.0}))?;
+        let adjusted = measurements(&s)?;
+        assert!(adjusted.0 < formatted.0 && adjusted.1 > formatted.1);
+        assert_eq!(s.execute("format.state", &json!({}))?["size"], 28.0);
+        Ok(())
+    }
 
     #[test]
     fn converts_a_formatted_slide_text_box_using_local_sign_images() -> Result<()> {
@@ -383,6 +516,9 @@ mod tests {
         let library = TestLibrary(directory);
         let png = deckcraft_render::Image { width: 4, height: 4, pixels: [190, 18, 88, 255].repeat(16) }.to_png();
         std::fs::write(library.0.join("Apfel.png"), png).map_err(|e| bad(CONVERT, e.to_string()))?;
+        let variant = deckcraft_render::Image { width: 9, height: 4, pixels: [25, 30, 45, 255].repeat(36) }.to_png();
+        let key = "Apfel (Umriss).png";
+        std::fs::write(library.0.join(key), variant).map_err(|e| bad(CONVERT, e.to_string()))?;
         std::fs::write(library.0.join("gebaerden_config.txt"), "E:Äpfel|Apfel\n").map_err(|e| bad(CONVERT, e.to_string()))?;
 
         let mut s = Session::with_new();
@@ -416,6 +552,22 @@ mod tests {
         assert_eq!(sign.styles[0].props.bold, Some(true));
         assert_eq!(sign.styles[1].props.italic, Some(true));
         assert_eq!(sign.styles[0].align, Some(deckcraft_model::text::Align::Center));
+        let original = sign.clone();
+        let start = sign.text.rfind("Apfel").ok_or_else(|| bad(CONVERT, "missing second word"))?;
+        let mut target = json!({"id": id, "start": start, "end": sign.text.len(), "library": library.0});
+        let choices = s.execute("signtext.alternatives", &target)?;
+        assert!(choices.as_array().is_some_and(|choices| choices.iter().any(|choice| choice["key"] == key)));
+        target["key"] = json!(key);
+        s.execute("signtext.replaceSign", &target)?;
+        let active = |s: &Session| -> Result<SignText> {
+            s.doc()?.shape(id).and_then(|sh| sh.sign_text.clone()).ok_or_else(|| bad(CONVERT, "missing sign text"))
+        };
+        let changed = active(&s)?;
+        assert_eq!(changed.annotations[0], original.annotations[0]);
+        assert_eq!(changed.annotations[1].pictures[0].sign_id, key);
+        assert_eq!(changed.styles, original.styles);
+        s.execute("edit.undo", &json!({}))?;
+        assert_eq!(active(&s)?, original);
         s.execute("edit.undo", &json!({}))?;
         let st = s.doc()?;
         assert!(st.shape(id).is_some_and(|sh| sh.text.is_some() && sh.sign_text.is_none()));

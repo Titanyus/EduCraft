@@ -124,9 +124,14 @@ impl SlideApp {
         if options.location != craft::settings::Location::Memory {
             options.legacy = crate::settings::legacy(std::path::Path::new(""));
         }
+        let icon_folder = match &options.location {
+            craft::settings::Location::Dir(dir) if !cfg!(target_arch = "wasm32") => Some(dir.join("icon-library")),
+            _ => None,
+        };
         let (store, report) = craft::settings::SettingsStore::open_with(options);
         // PLAN: assumed DeckSettings { ui: UiState, prefs: Prefs } (shell-w12)
         let saved = store.get().clone().sanitized();
+        let icon_library = crate::panels::icon_library::Library::new(icon_folder, saved.ui.icon_library_folder.as_deref());
         let mut session = Session::default();
         session.prefs = saved.prefs;
         let catalog = catalog::build(&session, 1).map_err(AppError::Catalog)?;
@@ -213,6 +218,7 @@ impl SlideApp {
             sorter: Default::default(),
             recent_checked: HashMap::new(),
             pending_files: Vec::new(),
+            icon_library,
             host_start: None,
             store,
             intake,
