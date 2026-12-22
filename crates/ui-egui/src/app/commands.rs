@@ -318,6 +318,29 @@ impl SlideApp {
                 return Ok(json!({"recent": self.ui.recent}));
             }
             "app.insertPictureDialog" => self.pick_and_insert("picture", "insert.picture"),
+            "app.convertSignText" => {
+                if cfg!(target_arch = "wasm32") {
+                    return Err("Converting with a local sign-image folder requires the desktop app.".into());
+                }
+                let selected = self.session.active().and_then(|st| {
+                    let [id] = st.selection.shapes.as_slice() else { return None };
+                    st.shape(*id)
+                });
+                match selected {
+                    Some(shape) if shape.sign_text.is_some() => {
+                        self.open_dialog("signText", json!({"shapeId": shape.id}));
+                    }
+                    Some(shape) if shape.text.as_ref().is_some_and(|text| !text.is_empty()) && !shape.locked => {
+                        let id = shape.id;
+                        if let Some(path) = self.ui.sign_library.clone() {
+                            return self.convert_sign_text(id, &path);
+                        }
+                        self.open_dialog("signLibrary", json!({"shapeId": id}));
+                    }
+                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Write text in the text box first.").into()),
+                    _ => return self.run("insert.textBox", json!({})),
+                }
+            }
             "app.smartArtPictureDialog" => {
                 if !self.host.files().can_pick() {
                     return Err("picking a Diagram picture needs the desktop app".into());

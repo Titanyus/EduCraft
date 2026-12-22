@@ -39,6 +39,10 @@ struct Node<'a> {
     candidates: Vec<&'a str>,
 }
 
+pub(super) fn is_term(term: &str) -> bool {
+    !term.trim().is_empty() && term.split_whitespace().all(|word| word.unicode_words().next() == Some(word))
+}
+
 fn dictionary_nodes(dictionary: &serde_json::Map<String, Value>) -> Result<Vec<Node<'_>>> {
     let mut nodes = vec![Node::default()];
     for (term, value) in dictionary {

@@ -146,6 +146,9 @@ fn spelling_params(word: &MenuWord, start: usize, cut: &str, to: &str) -> Value 
 }
 
 fn text_items(app: &mut SlideApp, ui: &mut Ui) {
+    if !cfg!(target_arch = "wasm32") {
+        MenuItem::command("app.convertSignText").label(tl!("Convert to Sign Text")).show(ui);
+    }
     for (label, id) in [("Paragraph…", "format.paragraphDialog"), ("Bullets", "format.bullets"), ("Numbering", "format.numbering")] {
         MenuItem::command(id).label(tl!(label)).show(ui);
     }
@@ -167,8 +170,11 @@ fn shape_items(app: &mut SlideApp, ui: &mut Ui) {
             .show(ui);
     } else {
         MenuItem::command("text.edit").label(tl!("Edit Text")).show(ui);
-        if single.is_some_and(|sh| sh.text.is_some() && !sh.locked && matches!(sh.kind, deckcraft_model::ShapeKind::Shape)) {
-            MenuItem::command("signtext.convert").label(tl!("Convert to Sign Text")).show(ui);
+        if !cfg!(target_arch = "wasm32")
+            && single.is_some_and(|sh| sh.text.is_some() && !sh.locked && matches!(sh.kind, deckcraft_model::ShapeKind::Shape))
+        {
+            MenuItem::command("app.convertSignText").label(tl!("Convert to Sign Text")).show(ui);
+            MenuItem::command(CommandRef::with_params("app.dialog", json!({"id": "signLibrary"}))).label(tl!("Sign Library Folder…")).show(ui);
         }
     }
     if app.session.active().is_some_and(|st| st.selection.shapes.len() == 1 && st.selected_shapes().iter().all(|shape| !shape.is_line())) {

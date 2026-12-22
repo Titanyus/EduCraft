@@ -29,11 +29,11 @@ In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem 
 
 ## Natives Gebärdentextobjekt
 
-Über **Einfügen → Sign Text** lässt sich ein Gebärdentext anlegen. Ein vorhandenes Textfeld kann über dessen Kontextmenü in Gebärdentext umgewandelt werden. **Edit Sign Text** öffnet Text, Umbruchbreite und Rahmenoption erneut. Für die manuelle Bildzuordnung zunächst ein Bild in die Präsentation einfügen. Dann im Dialog ein eindeutig vorkommendes Wort oder eine Wortgruppe und das eingebettete Bild auswählen. Mit **Frame Selection** lässt sich der integrierte Rahmen des ausgewählten Gebärdentextobjekts einschalten.
+Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Einfügen → Sign Text** oder **Convert to Sign Text** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. Du kannst den Ordner später im Kontextmenü über **Sign Library Folder** ändern. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein. Zeichenformatierungen wie Schriftfamilie, Größe, Farbe, Fettdruck und Kursivschrift sowie linksbündige, zentrierte und rechtsbündige Absätze bleiben erhalten.
 
-Text, Zeilenumbrüche und Bildzuordnungen bleiben in `.deckcraft` editierbar. Mehrwortausdrücke bleiben beim Umbruch zusammen. Der erste Stand verwendet einheitliche Textformatierung. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
+**Edit Sign Text** öffnet Text, Umbruchbreite und Rahmenoption erneut. Für einen manuellen Bildtausch oder ein fehlendes Bild lässt sich dort ein eindeutig vorkommender Ausdruck mit einem bereits eingebetteten Bild verbinden. Mit **Frame Selection** schaltest du den integrierten Rahmen ein. Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
 
-Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. Über `dictionary` und `images` werden eindeutige Treffer aus der Gebärdenliste zu eingebetteten Medien aufgelöst. Mit `annotations` lassen sich Wortbereiche und mehrere Bilder ausdrücklich angeben. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die automatische Flexionsanalyse und das Einlesen der privaten Bibliothek sind noch offen.
+Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die automatische Flexionsanalyse ist noch offen.
 
 ## Drei Interaktionsebenen (Vorschlag)
 

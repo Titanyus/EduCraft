@@ -1,0 +1,129 @@
+//! Read-only lookup in a local sign-image collection.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use deckcraft_model::{Presentation, SignAnnotation, SignPicture, SignText};
+use serde_json::{Value, json};
+
+use super::{bad, insert::content_type, signs};
+use crate::{Result, file_access};
+
+const COMMAND: &str = "signtext.convert";
+const MAX_ENTRIES: usize = 50_000;
+const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+
+fn checked(path: &Path) -> Result<()> {
+    let path = path.to_str().ok_or_else(|| bad(COMMAND, "library paths must be valid Unicode"))?;
+    file_access::check_read(path).map_err(|e| bad(COMMAND, e))
+}
+
+fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    checked(path)?;
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+        .map_err(|e| bad(COMMAND, format!("cannot read {}: {e}", path.display())))?;
+    if bytes.len() as u64 > limit {
+        return Err(bad(COMMAND, "sign library file exceeds the import limit"));
+    }
+    Ok(bytes)
+}
+
+fn index(root: &Path) -> Result<(BTreeMap<String, Vec<String>>, Vec<PathBuf>)> {
+    let mut terms: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut paths = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    let mut count = 0;
+    while let Some(dir) = pending.pop() {
+        checked(&dir)?;
+        for entry in fs::read_dir(&dir).map_err(|e| bad(COMMAND, format!("cannot open the sign library folder: {e}")))? {
+            let entry = entry.map_err(|e| bad(COMMAND, format!("cannot list the sign library: {e}")))?;
+            count += 1;
+            if count > MAX_ENTRIES {
+                return Err(bad(COMMAND, "sign library contains too many entries"));
+            }
+            let kind = entry.file_type().map_err(|e| bad(COMMAND, format!("cannot inspect a sign library entry: {e}")))?;
+            let path = entry.path();
+            if kind.is_dir() {
+                if !matches!(entry.file_name().to_str().map(str::to_lowercase).as_deref(), Some("pms" | "fingeralphabet" | ".git")) {
+                    pending.push(path);
+                }
+            } else if kind.is_file()
+                && matches!(path.extension().and_then(|s| s.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("jpg" | "jpeg" | "png" | "gif"))
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                let key = stem.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ");
+                terms.entry(key).or_default().push(paths.len().to_string());
+                paths.push(path);
+            }
+        }
+    }
+    Ok((terms, paths))
+}
+
+fn aliases(root: &Path, terms: &mut BTreeMap<String, Vec<String>>) -> Result<()> {
+    let config = root.join("gebaerden_config.txt");
+    checked(&config)?;
+    match fs::symlink_metadata(&config) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(bad(COMMAND, format!("cannot inspect the sign library configuration: {e}"))),
+    }
+    let bytes = read(&config, 1024 * 1024)?;
+    let content = std::str::from_utf8(&bytes).map_err(|_| bad(COMMAND, "the sign library configuration must use UTF-8"))?;
+    let mut extra = BTreeMap::<String, Vec<String>>::new();
+    for line in content.trim_start_matches('\u{feff}').lines() {
+        let Some((kind, rule)) = line.trim().split_once(':') else { continue };
+        if !matches!(kind, "G" | "E" | "M") {
+            continue;
+        }
+        let Some((keys, target)) = rule.split_once('|') else { continue };
+        let Some(ids) = terms.get(&target.trim().to_lowercase()) else { continue };
+        for key in keys.split(',').map(str::trim).map(str::to_lowercase).filter(|k| signs::is_term(k)) {
+            extra.entry(key).or_default().extend(ids.iter().cloned());
+        }
+    }
+    for (key, ids) in extra {
+        terms.entry(key).or_insert(ids);
+    }
+    Ok(())
+}
+
+pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str) -> Result<Vec<Value>> {
+    checked(Path::new(root))?;
+    let root = fs::canonicalize(root).map_err(|e| bad(COMMAND, format!("cannot open the sign library folder: {e}")))?;
+    let (mut terms, paths) = index(&root)?;
+    aliases(&root, &mut terms)?;
+    let dictionary = terms.into_iter().filter(|(key, _)| signs::is_term(key)).map(|(key, ids)| (key, json!(ids))).collect();
+    let mut cached = HashMap::<usize, SignPicture>::new();
+    let mut total = 0;
+    let mut unresolved = Vec::new();
+    for span in signs::spans(&sign.text, &dictionary)? {
+        let [id] = span.candidates.as_slice() else {
+            unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": !span.candidates.is_empty()}));
+            continue;
+        };
+        let index = id.parse::<usize>().map_err(|_| bad(COMMAND, "invalid image index"))?;
+        if !cached.contains_key(&index) {
+            let path = paths.get(index).ok_or_else(|| bad(COMMAND, "invalid image index"))?;
+            let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| bad(COMMAND, "invalid sign image name"))?;
+            let bytes = read(path, MAX_IMAGE_BYTES.min(MAX_TOTAL_BYTES - total))?;
+            total += bytes.len() as u64;
+            let (w, h) = deckcraft_render::natural_size(&bytes).ok_or_else(|| bad(COMMAND, format!("cannot read the sign image {name}")))?;
+            let media = doc.add_media(name, content_type(name, &bytes), bytes).ok_or_else(|| bad(COMMAND, "cannot embed the sign image"))?;
+            let key = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+            cached.insert(index, SignPicture { sign_id: key, media, aspect: w / h });
+        }
+        let picture = cached.get(&index).ok_or_else(|| bad(COMMAND, "missing sign image"))?;
+        sign.annotations.push(SignAnnotation { start: span.start, end: span.end, pictures: vec![picture.clone()] });
+    }
+    if sign.annotations.is_empty() {
+        return Err(bad(COMMAND, "no unambiguous sign images were found for this text"));
+    }
+    Ok(unresolved)
+}

@@ -23,6 +23,7 @@ pub mod review;
 mod richclip;
 pub mod selection;
 pub mod shape;
+mod sign_library;
 mod sign_text;
 mod signs;
 pub mod slide;

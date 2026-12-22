@@ -170,6 +170,7 @@ pub(crate) const FORMS: &[(&str, FormSpec)] = &[
     ("action", FormSpec::new(action::open, action::finish, true)),
     ("altText", FormSpec::new(alt_text::open, alt_text::finish, true)),
     ("signText", FormSpec::new(sign_text::open, sign_text::finish, true)),
+    ("signLibrary", FormSpec::new(sign_text::library_open, sign_text::library_finish, true)),
     ("export", FormSpec::new(export::open, export::finish, true)),
     ("themeColors", FormSpec::new(theme_colors::open, theme_colors::finish, true)),
     ("themeFonts", FormSpec::new(theme_fonts::open, theme_fonts::finish, true)),
