@@ -45,7 +45,7 @@ Die Karte ist keine vollständige Abhängigkeitsanalyse. Vor einem Eingriff Aufr
 - sign-layout: reine geometrische Berechnung für Wort-/Phrasenblöcke, Umbruch und Positionierung.
 - Integration im model/text/render/engine/ui-egui; an vorhandenen Schichten ausrichten. Namen und tatsächliche Crate-Grenzen nach Prototyp und Layer-Check festlegen. Keine zusätzliche GUI- oder Python-Pflichtabhängigkeit im Kern.
 
-Der erste Befehl sucht deterministisch in der übergebenen Gebärdenliste. Für gebeugte Eingaben ergänzt eine lokale Grundformsuche die direkten Treffer. Legacy-Regeln dienen als Vergleich und für schulspezifische Ausnahmen. Die optionale Anbindung an DWDSmor ist in [LIBRARY.md](LIBRARY.md#kandidat-für-deutsche-flexionsformen) beschrieben.
+Der erste Befehl sucht deterministisch in der übergebenen Gebärdenliste. Für gebeugte Eingaben ergänzt eine lokale Grundformsuche die direkten Treffer. Legacy-Regeln dienen als Vergleich und für schulspezifische Ausnahmen. Regeln und Formenliste sind in [LIBRARY.md](LIBRARY.md#deutsche-flexionsformen) beschrieben.
 
 ## 4. Native Gebärdentextobjekte
 

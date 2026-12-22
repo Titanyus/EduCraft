@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::sign_library::Alphabet;
-use super::{CommandSpec, bad, cmd, has_selection, has_slide, id_param, xfrm_of};
+use super::{CommandSpec, always, bad, cmd, has_selection, has_slide, id_param, xfrm_of};
 use crate::{Result, Session, Target};
 
 const CREATE: &str = "signtext.create";
@@ -55,6 +55,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         cmd!(query "signtext.inspect", "Gebärdentext prüfen", [], None, "{id?} → original text, picture annotations and layout options", has_selection, inspect),
         cmd!(query "signtext.alternatives", "Alternative Gebärden suchen", [], None,
             "{id?, start, end, library, alphabet?} → possible images for a word or phrase", has_selection, alternatives),
+        cmd!(query "signtext.checkLibrary", "Gebärdenordner prüfen", [], None,
+            "{library, alphabet?} → {pictures: count, problems: [{key, reason: unreadable, noWord or letterName}]}: pictures no text can show", always, check_library),
         cmd!(query "signtext.search", "Gebärden suchen", [], None,
             "{query, library, alphabet?, limit?: 1-16 (default 3)} → the best matching images of the whole folder, best first", has_slide, search),
         cmd!(
@@ -693,6 +695,12 @@ fn search(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!(super::sign_library::search(std::path::Path::new(root), query, alphabet(p, command)?, limit)?))
 }
 
+fn check_library(_: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.checkLibrary";
+    let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
+    super::sign_library::check(std::path::Path::new(root), alphabet(p, command)?)
+}
+
 fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
     let command = "signtext.replaceSign";
     let id = selected(s, p, command)?;
@@ -853,6 +861,28 @@ mod tests {
         s.execute(CREATE, &json!({"text": "Haus Apfel Brot"}))?;
         s.execute(SET, &json!({"library": library.0}))?;
         assert_eq!(shown(&s)?, [word("Apfel", "Apfel2.png"), word("Brot", "Brot.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_folder_check_names_the_pictures_no_text_can_show() -> Result<()> {
+        let library = TestLibrary::new(
+            "check",
+            &[
+                ("Apfel.png", 1),
+                ("Apfel2.png", 2),
+                ("Guten Morgen.png", 3),
+                ("!!!.png", 4),
+                ("PMS/a.png", 5),
+                ("PMS/Anna.png", 6),
+                ("Fingeralphabet/a.png", 7),
+            ],
+        )?;
+        std::fs::write(library.0.join("Haus.png"), b"no picture").map_err(|e| bad(CONVERT, e.to_string()))?;
+        let result = Session::with_new().execute("signtext.checkLibrary", &json!({"library": library.0}))?;
+        let mut problems: Vec<_> = result["problems"].as_array().into_iter().flatten().map(|p| (p["key"].as_str(), p["reason"].as_str())).collect();
+        problems.sort_unstable();
+        assert_eq!(problems, [(Some("!!!.png"), Some("noWord")), (Some("Haus.png"), Some("unreadable")), (Some("PMS/Anna.png"), Some("letterName"))]);
         Ok(())
     }
 

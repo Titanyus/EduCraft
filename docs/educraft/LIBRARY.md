@@ -63,24 +63,17 @@ Vorgeschlagene Reihenfolge, anhand realer Unterrichtsfälle zu prüfen:
 
 Reihenfolge M vs. direkter Treffer bewusst festlegen; frühere VBA-Reihenfolge kann explizite M-Wünsche überschatten. Bei sprachlichen Mehrdeutigkeiten (z. B. Bank oder Band), trennbaren Verben, Komposita, Namen/Kollisionsfällen, Zahlen, Satzzeichen und mehreren Gebärden pro Wort Kandidaten und Kontext prüfen. Heuristiken nicht als unfehlbar behandeln. Automatische Lemmatisierung ist eine Suchhilfe; Originaltext niemals in Grundformen umschreiben. Keine automatische Übersetzung in DGS-Grammatik. Dauerhafte Wörterbuchänderungen erfordern eine bewusste Benutzerentscheidung, nicht jeden einzelnen Bildtausch.
 
-### Kandidat für deutsche Flexionsformen
+### Deutsche Flexionsformen
 
-EduCraft erkennt häufige Endungen und Umlaute lokal, etwa bei „kaufte“, „Äpfel“ und „Häuser“. Für unregelmäßige Formen wie „ging“ → „gehen“ nutzt die Desktop-App automatisch die separat installierte **DWDSmor Open Edition**, wenn der Befehl `dwdsmor` beim Start über `PATH` erreichbar ist. Getestet wurde Version 0.18.0. In PowerShell kannst du mit installiertem Python und Rust im Projektordner eine eigene Umgebung verwenden.
+EduCraft findet zu gebeugten Wörtern die Grundform ohne Zusatzprogramm. Einfache Regeln decken häufige Endungen und Umlaute ab, etwa bei „kaufte“ und „Häuser“. Für Formen, die diese Regeln verfehlen oder verwechseln, liegt eine Liste bei, zum Beispiel „ging“ → „gehen“, „ist“ → „sein“ oder „größte“ → „groß“. Sie steht in `crates/engine/data/german-forms.txt` und stammt aus den Flexionstabellen des deutschen Wiktionary (CC BY-SA 4.0). `crates/engine/data/make_german_forms.py` beschreibt, wie sie neu erzeugt wird.
 
-```powershell
-py -m venv "$env:LOCALAPPDATA\EduCraft\Morphologie"
-$skripte = "$env:LOCALAPPDATA\EduCraft\Morphologie\Scripts"
-& "$skripte\python.exe" -m pip install dwdsmor==0.18.0
-$env:Path = "$skripte;$env:Path"
-dwdsmor ging Äpfel
-cargo run --release -p deckcraft
-```
+Gelesen wird Wort für Wort. Bei getrennten Verben wie „fängt … an“ findet die Suche daher nur „fangen“. Kommen mehrere Grundformen infrage, etwa „waren“ zu „sein“ und „Ware“, bleiben alle passenden Kandidaten erhalten. Unbekannte Fachwörter und Eigennamen laufen nur über die Regeln; hier helfen Einträge in `gebaerden_config.txt`.
 
-Die Änderung am Suchpfad gilt für das aktuelle PowerShell-Fenster. Für spätere Starts über eine Verknüpfung muss der Ordner `Scripts` im Benutzer-PATH stehen. Der Aufruf `dwdsmor -g bilden` erzeugt Beugungen. EduCraft übergibt die noch nicht zugeordneten Wörter zur Analyse gesammelt an den lokalen Prozess. Im Browser, bei eingeschränktem Automatisierungszugriff oder bei fehlendem Programm greifen die eingebauten Regeln. [DWDSmor-Dokumentation](https://github.com/zentrum-lexikographie/dwdsmor#usage)
+Bilder am besten nach der Grundform benennen: `Blume.png` erscheint auch bei „Blumen“, `Blumen.png` aber nicht bei „Blume“.
 
-Die Abdeckung hängt von Lexikon und Grammatik ab. Für ein beliebiges unbekanntes Wort ist die korrekte Beugung ohne Angaben wie Wortart, Flexionsklasse und gegebenenfalls Stammformen nicht garantiert. Für neue Fachwörter oder Eigennamen gezielt prüfen, ob sich ein eigener Lexikoneintrag ergänzen lässt. Sonst bleiben manuell gepflegte Varianten verfügbar. Bei mehreren Analysen alle passenden Kandidaten erhalten und vorhandenen Schulregeln Vorrang geben.
+### Ordnerprüfung
 
-Die Open Edition einschließlich Grammatik, Python-Bibliothek und mitgelieferter Lexikondaten steht unter GPL‑2.0. Vor einer Bündelung mit EduCraft sind die Lizenzfolgen zu prüfen. [DWDSmor-Lizenzhinweise](https://github.com/zentrum-lexikographie/dwdsmor#license)
+**Gebärden → Ordner prüfen** (`signtext.checkLibrary`) nennt die Bilder, die kein Text zeigen kann: beschädigte oder zu große Dateien, Dateinamen ohne Wort und längere Namen in den Buchstabenordnern `PMS` und `Fingeralphabet`.
 
 ## 5. Einheitliche Illustrationen als separates Projekt
 

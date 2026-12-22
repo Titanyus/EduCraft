@@ -34,6 +34,12 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrangement(Arrangement::Stacked)
             .enabled(!cfg!(target_arch = "wasm32"))
             .show(ui);
+        Button::command(CommandRef::with_params("app.dialog", json!({"id":"signLibraryCheck"})))
+            .label(tl!("Ordner prüfen"))
+            .icon(Icon::Check.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(!cfg!(target_arch = "wasm32") && app.ui.sign_library.is_some())
+            .show(ui);
         Button::command(CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})))
             .label(tl!("Icon-Bibliothek"))
             .icon(Icon::Picture.id())
