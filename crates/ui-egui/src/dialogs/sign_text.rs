@@ -1,7 +1,9 @@
+use craft::host::{PickRequest, Picked};
 use craft::ui::contract::Bind;
 use craft::ui::dialog::DialogHost;
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamKind, ParamLayout, ParamResult};
 use craft::ui::runtime::env::Label;
+use craft::ui::runtime::requests::PathKind;
 use deckcraft_model::ShapeId;
 use egui::Context;
 use serde_json::{Value, json};
@@ -84,21 +86,65 @@ pub(crate) fn library_open(app: &SlideApp, ctx: &Context, params: &Value) -> Hos
         fields.set("shapeId", id.to_string());
     }
     fields.set("path", app.ui.sign_library.clone().unwrap_or_default());
-    HostedParamDialog::new(ctx, "signLibrary", fields, |fields| {
-        let rows = vec![Param::new("path", tl!("Local folder containing the sign images"), ParamKind::text("")).full_width()];
+    let can_pick = app.host.files().can_pick();
+    HostedParamDialog::new(ctx, "signLibrary", fields, move |fields| {
+        let mut path = Param::new("path", tl!("Local folder containing the sign images"), ParamKind::text("")).full_width();
+        if can_pick {
+            path = path.browse(PathKind::Folder);
+        }
+        let rows = vec![path];
         ParamDialog::new("signLibrary", tl!("Sign Library Folder"), rows).values(Bind::bound(fields)).layout(ParamLayout::Document)
     })
 }
 
-pub(crate) fn library_finish(app: &mut SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
-    let path = result.fields.text("path").unwrap_or_default();
+pub(crate) fn library_pick_request(path: &str) -> PickRequest {
+    let request = PickRequest::folder("signLibrary").title(tl!("Choose Sign Library Folder"));
+    let directory = std::path::Path::new(path);
+    if directory.is_dir() { request.directory(directory) } else { request }
+}
+
+pub(crate) fn library_each_pass(app: &mut SlideApp, _ctx: &Context, dialog: &mut HostedParamDialog) {
+    let files = app.host.files();
+    if dialog.pick_path().is_some() && app.dialogs.sign_library_pick.is_none() && files.can_pick() {
+        let path = dialog.fields().text("path").unwrap_or_default();
+        app.dialogs.sign_library_pick = Some(files.pick(library_pick_request(path)));
+    }
+    if let Some(answer) = app.dialogs.sign_library_pick.and_then(|id| files.take_answer(id)) {
+        app.dialogs.sign_library_pick = None;
+        if let Some(path) = answer.first_path() {
+            dialog.set_notes(Vec::new());
+            dialog.answer_path("path", path);
+        } else if matches!(answer, Picked::Unavailable(_) | Picked::Failed(_)) {
+            dialog.set_notes(vec![Label::from(tl!("The folder picker could not open. Enter the folder path instead."))]);
+        }
+    }
+}
+
+pub(crate) fn forget_library_pick(app: &mut SlideApp) {
+    if let Some(id) = app.dialogs.sign_library_pick.take() {
+        app.host.files().forget(id);
+    }
+}
+
+pub(crate) fn normalize_library_path(path: &str) -> Result<Option<String>, String> {
     let path = path.trim().trim_matches('"');
-    if path.is_empty() || !std::path::Path::new(path).is_dir() {
-        return Err(crate::i18n::t_flat("Enter the path to an existing local sign library folder.").into());
+    if path.is_empty() {
+        return Ok(None);
     }
+    let invalid = || crate::i18n::t_flat("Enter the path to an existing local sign library folder.").to_string();
+    let path = std::path::absolute(path).map_err(|_| invalid())?;
+    if !path.is_dir() {
+        return Err(invalid());
+    }
+    path.into_os_string().into_string().map(Some).map_err(|_| invalid())
+}
+
+pub(crate) fn library_finish(app: &mut SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
+    let path = normalize_library_path(result.fields.text("path").unwrap_or_default())?;
     if let Some(id) = result.fields.text("shapeId").and_then(|s| s.parse::<u32>().ok()) {
-        app.convert_sign_text(ShapeId(id), path)?;
+        let folder = path.as_deref().ok_or_else(|| crate::i18n::t_flat("Choose a sign library folder to convert this text.").to_string())?;
+        app.convert_sign_text(ShapeId(id), folder)?;
     }
-    app.ui.sign_library = Some(path.to_owned());
+    app.ui.sign_library = path;
     Ok(())
 }

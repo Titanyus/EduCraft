@@ -332,7 +332,7 @@ impl SlideApp {
                     }
                     Some(shape) if shape.text.as_ref().is_some_and(|text| !text.is_empty()) && !shape.locked => {
                         let id = shape.id;
-                        if let Some(path) = self.ui.sign_library.clone() {
+                        if let Some(path) = self.ui.sign_library.clone().filter(|path| std::path::Path::new(path).is_dir()) {
                             return self.convert_sign_text(id, &path);
                         }
                         self.open_dialog("signLibrary", json!({"shapeId": id}));

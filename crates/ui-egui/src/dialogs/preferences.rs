@@ -1,6 +1,6 @@
 //! The app's live preferences transaction and its nested AutoCorrect form.
 
-use craft::behavior::{ColumnKey, ColumnWidth, keyed};
+use craft::behavior::{ColumnKey, ColumnWidth, Validity, keyed};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _};
@@ -8,11 +8,12 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, FieldRe
 use craft::ui::form::{FieldDecimals, SliderField, SliderFieldLayout};
 use craft::ui::layout_components::Row;
 use craft::ui::list::{ListRow, RowEvent, TrailingFace, TrailingPart};
-use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
+use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog, PathRow};
 use craft::ui::patterns::preferences::{
     Closed, GroupSpec, PageSpec, PrefValue, PreferencesDraft, PreferencesLayout, PreferencesMode, PreferencesModel, PreferencesState,
     PreferencesWindow, RowKind, RowSpec,
 };
+use craft::ui::runtime::env::Message;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use deckcraft_geom::Unit;
@@ -46,6 +47,7 @@ pub(crate) struct PrefDraft {
     /// Interface language: [`crate::i18n::AUTO`] or a language code. Cancel writes back the saved
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
+    sign_library: String,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -97,6 +99,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_ordinals: prefs.ac_ordinals,
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
+        sign_library: app.ui.sign_library.clone().unwrap_or_default(),
     }
 }
 
@@ -116,6 +119,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
     if app.ui.language != draft.language {
         app.ui.language.clone_from(&draft.language);
     }
+    app.ui.sign_library = (!draft.sign_library.is_empty()).then(|| draft.sign_library.clone());
     let prefs = &mut app.session.prefs;
     macro_rules! assign {
         ($($field:ident),+ $(,)?) => {
@@ -315,6 +319,12 @@ impl PreferencesModel for PreferencesDialog {
         );
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing];
+        if !cfg!(target_arch = "wasm32") {
+            page.groups.push(GroupSpec::new(
+                Some(tl!("Sign Text")),
+                vec![RowSpec::new("signLibrary", tl!("Sign Library Folder"), RowKind::Custom).keywords("sign images folder path")],
+            ));
+        }
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut pages = vec![page];
         #[cfg(not(target_arch = "wasm32"))]
@@ -339,6 +349,20 @@ impl PreferencesModel for PreferencesDialog {
 
     fn custom_row(&mut self, ui: &mut Ui, key: &str) -> bool {
         match key {
+            "signLibrary" => {
+                let before = self.draft.sign_library.clone();
+                let binding = Bind::given(before.clone()).check(|value| match super::sign_text::normalize_library_path(value) {
+                    Ok(_) => Validity::Ok,
+                    Err(error) => Validity::Refuse(Message::new(error)),
+                });
+                let shown = PathRow::new(tl!("Sign Library Folder"), binding).pick(super::sign_text::library_pick_request(&before)).show(ui);
+                if let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed())
+                    && let Ok(path) = super::sign_text::normalize_library_path(path)
+                {
+                    self.draft.sign_library = path.unwrap_or_default();
+                }
+                before != self.draft.sign_library
+            }
             "uiScale" => {
                 let response = SliderField::new(tl!("Interface size"), Bind::bound(&mut self.scale_shown), 0.75..=1.75)
                     .layout(SliderFieldLayout::Inline)
@@ -507,6 +531,9 @@ impl StackDialog for PreferencesDialog {
         let value = if field == "language" {
             let code = value.as_str().and_then(crate::i18n::normalize_pref).ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(code)
+        } else if field == "signLibrary" {
+            let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
+            json!(super::sign_text::normalize_library_path(path)?.unwrap_or_default())
         } else {
             value
         };

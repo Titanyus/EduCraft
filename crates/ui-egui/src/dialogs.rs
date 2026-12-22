@@ -91,6 +91,8 @@ pub(crate) struct DialogState {
     pub spelling: Option<spelling::SpellingRun>,
     /// Photo Album's outstanding file picker ticket.
     pub album_pick: Option<craft::host::PickId>,
+    /// Folder chooser opened by the Sign Library form.
+    pub sign_library_pick: Option<craft::host::PickId>,
     /// The current match and continuation position for Find.
     pub find: find::FindProgress,
     /// The document closing transaction.
@@ -170,7 +172,10 @@ pub(crate) const FORMS: &[(&str, FormSpec)] = &[
     ("action", FormSpec::new(action::open, action::finish, true)),
     ("altText", FormSpec::new(alt_text::open, alt_text::finish, true)),
     ("signText", FormSpec::new(sign_text::open, sign_text::finish, true)),
-    ("signLibrary", FormSpec::new(sign_text::library_open, sign_text::library_finish, true)),
+    (
+        "signLibrary",
+        FormSpec { each_pass: Some(sign_text::library_each_pass), ..FormSpec::new(sign_text::library_open, sign_text::library_finish, true) },
+    ),
     ("export", FormSpec::new(export::open, export::finish, true)),
     ("themeColors", FormSpec::new(theme_colors::open, theme_colors::finish, true)),
     ("themeFonts", FormSpec::new(theme_fonts::open, theme_fonts::finish, true)),
@@ -283,6 +288,9 @@ fn settle(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, spelled: &mu
             && let Some(pick) = app.dialogs.album_pick.take()
         {
             app.host.files().forget(pick);
+        }
+        if key.as_deref() == Some("signLibrary") {
+            sign_text::forget_library_pick(app);
         }
     }
     paragraph::pump(app, ctx, host);
