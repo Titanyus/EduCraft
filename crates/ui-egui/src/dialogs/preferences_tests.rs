@@ -41,6 +41,51 @@ fn set(h: &mut Harness<'_, SlideApp>, field: &str, value: Value) {
     h.run_steps(1);
 }
 
+#[test]
+fn sign_library_folder_picker_and_preferences_share_the_saved_path() {
+    use craft::host::{PickKind, Picked, ScriptedFiles};
+    use std::sync::Arc;
+
+    let folder = std::env::temp_dir();
+    let path = std::path::absolute(&folder).expect("absolute folder");
+    let another = std::env::current_dir().expect("another existing directory");
+    let paths = Arc::new(ScriptedFiles::answering([Picked::Paths(vec![folder]), Picked::Paths(vec![another.clone()])]));
+    let service = paths.clone();
+    let mut h = crate::test_harness::harness_with(
+        Session::with_new(),
+        Services::default(),
+        Harness::<SlideApp>::builder().with_size(egui::vec2(1440.0, 900.0)),
+        move |platform| platform.host = platform.host.with_files(service),
+    );
+    h.state_mut().open_dialog("signLibrary", json!({}));
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Browse…").click_accesskit();
+    h.run_steps(5);
+    assert_eq!(paths.requests()[0].kind, PickKind::Folder);
+    request(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
+    h.run_steps(3);
+    assert_eq!(h.state().ui.sign_library.as_deref(), path.to_str());
+
+    open_options(&mut h);
+    assert!(h.query_all_by_label("Sign Library Folder").next().is_some());
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Browse…").click_accesskit();
+    h.run_steps(5);
+    assert_eq!(paths.requests()[1].kind, PickKind::Folder);
+    assert_eq!(paths.requests()[1].directory.as_deref(), Some(path.as_path()));
+    assert_eq!(h.state().ui.sign_library.as_deref(), another.to_str());
+    set(&mut h, "signLibrary", json!(""));
+    assert!(h.state().ui.sign_library.is_none());
+    request(&mut h, "ui.dialog.cancel", json!({"dialog": "top"}));
+    h.run_steps(2);
+    assert_eq!(h.state().ui.sign_library.as_deref(), path.to_str());
+
+    open_options(&mut h);
+    set(&mut h, "signLibrary", json!(""));
+    request(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
+    h.run_steps(2);
+    assert!(h.state().ui.sign_library.is_none());
+}
+
 /// Omitting any editing setting from the live writer or the opening snapshot loses either its preview or its rollback.
 #[test]
 fn options_cancel_undoes_every_editing_setting() {
