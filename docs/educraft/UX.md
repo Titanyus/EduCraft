@@ -82,3 +82,10 @@ Das unveränderte DeckCraft starten und testen: Auswahllogik, Texteditiermodus, 
 ## Optionaler KI-Bedienweg (2026-12-22)
 
 Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen lassen und anschließend wie gewohnt bearbeiten. Die KI ist eine zusätzliche Bedienmöglichkeit, keine Voraussetzung für die normale Nutzung. Vorschau, Korrektur und Kontrolle durch die Lehrkraft bleiben zentral. Siehe [AI.md](AI.md).
+
+## Stand der Bedienung: Gebärdentext auf der Folie
+
+- Doppelklick auf den Text bearbeitet ihn direkt auf der Folie. Nach einer kurzen Tipppause ergänzt die App die Bilder (`signtext.refresh`, kein eigener Rückgängig-Schritt).
+- Klick auf ein Wort öffnet die Gebärden zur Auswahl. Das Auge blendet die Gebärde des Worts aus und wieder ein. Das Suchfeld durchsucht den ganzen Ordner beim Tippen und zeigt die drei besten Treffer.
+- Ein rotes X steht an der Stelle des Bildes, wenn keine Gebärde gefunden wurde, ein Fragezeichen, wenn mehrere passen. Beide sind nur beim Bearbeiten sichtbar und kommen nie in Export, Druck oder Präsentation.
+- „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.

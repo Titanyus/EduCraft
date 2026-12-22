@@ -296,7 +296,6 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
             app.ui.icon_library_sources.retain(|path| path != selected);
             library.selected_source = None;
             library.category = None;
-            return;
         }
     });
     for (path, source) in &library.sources {
