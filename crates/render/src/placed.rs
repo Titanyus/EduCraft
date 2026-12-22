@@ -151,6 +151,19 @@ fn place(out: &mut Placed, rctx: &Ctx, fields: &SlideFields, s: &Shape, parent: 
         }
         ShapeKind::Chart(_) | ShapeKind::Ink { .. } => {}
         _ => {
+            if let Some(sign) = &s.sign_text {
+                let layout = crate::sign_text::layout(rctx, sign);
+                let content = m * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
+                for label in layout.labels {
+                    let at = content * Affine::translate((label.x, label.y));
+                    out.texts.push(PlacedText {
+                        transform: crate::text_transform(at, label.rect, label.text.rotation),
+                        layout: label.text,
+                        body: label.body,
+                    });
+                }
+                return;
+            }
             let Some(body) = s.text.as_ref().filter(|b| !b.is_empty()) else { return };
             // Placed space is slide points, so `m` is also the shape's transform relative to them.
             let (tw, th, tm) = text_space(m, m, depth, x.w, x.h);

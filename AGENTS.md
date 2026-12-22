@@ -78,3 +78,10 @@ DeckCraft is a pure-Rust presentation application (PowerPoint parity target) for
 - Headless column ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): `docs/parity-checklist.md` rows may carry a fifth `Headless` cell, `no (<reach>)` or `partial (<reach>)` with a reach of `window`, `os` or `engine-gap`; without one a row is `unknown`, and `cargo xtask parity` counts them in the summary. The rows name no command ids yet, so the check refuses `yes`: adding the engine command id a row needs comes first (LightCraft's `cmd:<id>` is the model).
 - Notes and progress: `plan/` is an optional gitignored notebook. Committed: `ROADMAP.md` (progress log), `docs/gaps.md` (work list), `docs/roadmap.md`, `docs/parity-checklist.md` (`cargo xtask parity` regenerates its summary), `docs/target-app-parity.md`, `docs/architecture.md`.
 - Contributor credits: `docs/contributors.md`.
+
+### EduCraft development practices
+
+- Before editing, locate the closest existing implementation and identify the shared code, data flow and targeted checks. Reuse those paths for the new feature.
+- Keep each piece of domain logic in one place. Keep UI and CLI adapters thin, and validate inputs in the shared command or service.
+- Prefer existing dependencies and local processing. Use synthetic data in tests and keep private library material and personal data out of fixtures and logs.
+- Match verification to the affected behavior, including relevant failure cases. Review the final diff against the task and report the checks actually run.

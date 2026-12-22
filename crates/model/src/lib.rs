@@ -371,6 +371,36 @@ pub struct Shape {
     /// On a SmartArt group: the diagram's text outline, from which its shapes are regenerated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagram: Option<Diagram>,
+    /// Native sign text, drawn as one object from its text and embedded pictures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_text: Option<SignText>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignText {
+    pub text: String,
+    pub annotations: Vec<SignAnnotation>,
+    /// Width in the object's unscaled coordinate space.
+    pub width: f64,
+    pub framed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignAnnotation {
+    /// Half-open UTF-8 byte range in the original text.
+    pub start: usize,
+    pub end: usize,
+    pub pictures: Vec<SignPicture>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignPicture {
+    pub sign_id: String,
+    pub media: MediaId,
+    pub aspect: f64,
 }
 
 /// A SmartArt diagram's data: its layout and its outline of nodes (the Text Pane).
@@ -446,6 +476,7 @@ impl Default for Shape {
             tags: vec![],
             raw_ext: None,
             diagram: None,
+            sign_text: None,
         }
     }
 }

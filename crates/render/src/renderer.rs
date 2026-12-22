@@ -550,7 +550,26 @@ impl Renderer {
                     }
                 }
             }
-            _ => self.geometry_shape(ctx, f, rctx, s, m, x.w, x.h, &st, depth),
+            _ => {
+                self.geometry_shape(ctx, f, rctx, s, m, x.w, x.h, &st, depth);
+                if let Some(sign) = &s.sign_text {
+                    let layout = crate::sign_text::layout(rctx, sign);
+                    let content = m * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
+                    for (media, rect) in layout.pictures {
+                        let picture = Shape {
+                            kind: ShapeKind::Picture { fill: deckcraft_model::style::PictureFill { media, ..Default::default() } },
+                            geom: deckcraft_model::Geom::preset("rect"),
+                            ..Default::default()
+                        };
+                        let at = content * Affine::translate((rect.x0, rect.y0));
+                        self.geometry_shape(ctx, f, rctx, &picture, at, rect.width(), rect.height(), &st, depth);
+                    }
+                    for label in layout.labels {
+                        let at = content * Affine::translate((label.x, label.y));
+                        crate::text_draw::draw_layout(ctx, &label.text, label.rect, at);
+                    }
+                }
+            }
         }
         if layered {
             ctx.pop_layer();
@@ -1056,6 +1075,9 @@ impl Renderer {
     }
 
     fn draw_text_body(&mut self, ctx: &mut RenderContext, d: &ShapeDraw) {
+        if d.s.sign_text.is_some() {
+            return;
+        }
         let m = d.m;
         let w = d.w;
         let h = d.h;

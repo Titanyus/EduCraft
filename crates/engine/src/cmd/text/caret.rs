@@ -339,6 +339,9 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let inherited = inherited_aligns_in(s, id, &selection);
     edit_shapes(s, &target, "text.set", |sh| {
+        if sh.sign_text.is_some() {
+            return Err(bad("text.set", "use signtext.set to edit this object"));
+        }
         let target = match (&mut sh.kind, cell) {
             (ShapeKind::Table(t), Some((r, c))) => t.cell_mut(r, c).map(|x| &mut x.text),
             (ShapeKind::Table(_), None) => None,

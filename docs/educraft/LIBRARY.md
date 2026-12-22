@@ -31,6 +31,26 @@ Stabile semantische Gebärden-ID getrennt von Dateiname und Bildversion. Begriff
 
 ## 4. Auflösung und Prioritäten
 
+### Ziel für die Gebärdenliste
+
+Pro Gebärde werden die ID, das Bild und der zugehörige Begriff als Grundform oder fester Ausdruck gepflegt. Bei mehreren Bedeutungen kann derselbe Begriff auf mehrere Gebärden verweisen. Gebeugte Formen sollen sich aus der lokalen Sprachanalyse ergeben, damit die Gebärdenliste ohne ein zusätzlich gepflegtes Flexionswörterbuch auskommt.
+
+Die Suche prüft zuerst feste Ausdrücke und direkte Treffer in der Liste. Für übrige Wörter ermittelt sie mögliche deutsche Grundformen und sucht diese in derselben Liste. So kann etwa `kaufte` zur Gebärde für `kaufen` und `Äpfel` zur Gebärde für `Apfel` führen. Der Originaltext bleibt erhalten. Bei mehreren passenden Bildern bietet EduCraft Alternativen an. Bei unbekannten Wörtern oder fehlendem Bild bleibt die Zuordnung offen. Die vorhandenen Legacy-Regeln dienen als Vergleich und können bei Bedarf schulspezifische Sonderfälle abdecken.
+
+### Erster ausführbarer Stand
+
+Der Engine-Befehl `signs.resolve` nimmt Text und die Zuordnungen aus einer Gebärdenliste entgegen. Der Parameter `dictionary` bildet die Begriffe auf Gebärden-IDs ab. Ein synthetisches Beispiel für die CLI:
+
+```sh
+deckcraft-cli run --print --cmd 'signs.resolve={"text":"Guten Morgen! Äpfel.","dictionary":{"guten Morgen":["gruss"],"äpfel":["apfel"]}}'
+```
+
+Die Antwort enthält den Originaltext und die Zuordnungen in Lesereihenfolge. `start` und `end` begrenzen den Textbereich als UTF-8-Bytepositionen, wobei `end` exklusiv ist. Der längste passende Ausdruck gewinnt. Die Suche vergleicht kleingeschriebene Wörter und verbindet sie nur über Leerraum. `matched` kennzeichnet einen eindeutigen Kandidaten, `ambiguous` mehrere Kandidaten und `missing` einen fehlenden Eintrag.
+
+Der Befehl liefert Zuordnungen zur Vorschau. Bibliotheksimport, Bilddarstellung und das Speichern von Gebärdentext im Dokument folgen in späteren Schritten.
+
+### Geplanter Ausbau
+
 Vorgeschlagene Reihenfolge, anhand realer Unterrichtsfälle zu prüfen:
 
 1. Dokumentbezogene manuelle Festlegung bzw. ausdrückliches Auslassen.
@@ -40,6 +60,14 @@ Vorgeschlagene Reihenfolge, anhand realer Unterrichtsfälle zu prüfen:
 5. Fehlende Gebärde: Text erhalten, dezent markieren bzw. vorhandenes Platzhalterbild verwenden, manuelle Ergänzung ermöglichen.
 
 Reihenfolge M vs. direkter Treffer bewusst festlegen; frühere VBA-Reihenfolge kann explizite M-Wünsche überschatten. Bei sprachlichen Mehrdeutigkeiten (z. B. Bank oder Band), trennbaren Verben, Komposita, Namen/Kollisionsfällen, Zahlen, Satzzeichen und mehreren Gebärden pro Wort Kandidaten und Kontext prüfen. Heuristiken nicht als unfehlbar behandeln. Automatische Lemmatisierung ist eine Suchhilfe; Originaltext niemals in Grundformen umschreiben. Keine automatische Übersetzung in DGS-Grammatik. Dauerhafte Wörterbuchänderungen erfordern eine bewusste Benutzerentscheidung, nicht jeden einzelnen Bildtausch.
+
+### Kandidat für deutsche Flexionsformen
+
+Die **DWDSmor Open Edition** kann lokal über ihre Kommandozeile oder Python-Schnittstelle ausprobiert werden. Nach der Installation mit `python -m pip install dwdsmor` in einer separaten virtuellen Umgebung erzeugt `dwdsmor -g bilden` Flexionsformen wie `bildete` mit Angaben zu Wortart und grammatischen Merkmalen. Umgekehrt analysiert `dwdsmor gebildet` die eingegebene Form und liefert unter anderem die Grundform `bilden`. Für EduCraft ist diese Analyse der naheliegende Schritt bei der laufenden Suche. Die Generierung kann zusätzlich beim Testen oder zum Aufbau eines automatisch erneuerbaren Suchindex dienen. [DWDSmor-Dokumentation](https://github.com/zentrum-lexikographie/dwdsmor#usage)
+
+Die Abdeckung hängt von Lexikon und Grammatik ab. Für ein beliebiges unbekanntes Wort ist die korrekte Beugung ohne Angaben wie Wortart, Flexionsklasse und gegebenenfalls Stammformen nicht garantiert. Für neue Fachwörter oder Eigennamen gezielt prüfen, ob sich ein eigener Lexikoneintrag ergänzen lässt. Sonst bleiben manuell gepflegte Varianten verfügbar. Bei mehreren Analysen alle passenden Kandidaten erhalten und vorhandenen Schulregeln Vorrang geben.
+
+Vor der Integration die Open Edition mit regelmäßigen und unregelmäßigen Verben, Pluralformen, mehrdeutigen Formen, Komposita und unbekannten Wörtern erproben. Die Open Edition einschließlich Grammatik, Python-Bibliothek und mitgelieferter Lexikondaten steht unter GPL‑2.0. Vor einer Bündelung mit EduCraft sind die Lizenzfolgen zu prüfen. [DWDSmor-Lizenzhinweise](https://github.com/zentrum-lexikographie/dwdsmor#license)
 
 ## 5. Einheitliche Illustrationen als separates Projekt
 

@@ -23,6 +23,8 @@ pub mod review;
 mod richclip;
 pub mod selection;
 pub mod shape;
+mod sign_text;
+mod signs;
 pub mod slide;
 pub mod smartart;
 pub mod table;
@@ -186,6 +188,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(find::specs());
         v.extend(review::specs());
         v.extend(inspect::specs());
+        v.extend(signs::specs());
+        v.extend(sign_text::specs());
         v.extend(media::specs());
         v.extend(artistic::specs());
         v.extend(zoom::specs());

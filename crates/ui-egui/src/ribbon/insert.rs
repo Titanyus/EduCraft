@@ -170,6 +170,11 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     });
     row.group(RibbonGroup::new("text", tl!("Text"), Icon::TextBox.id().into()), |ui| {
         Button::command("insert.textBox").icon(Icon::TextBox.id()).arrangement(Arrangement::Stacked).show(ui);
+        Button::command(CommandRef::with_params("app.dialog", json!({"id": "signText"})))
+            .label(tl!("Sign Text"))
+            .icon(Icon::TextBox.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "headerFooter"})))
             .label(crate::i18n::t_flat("Header & Footer"))
             .icon(Icon::HeaderFooter.id())

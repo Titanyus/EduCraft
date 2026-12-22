@@ -157,7 +157,20 @@ fn text_items(app: &mut SlideApp, ui: &mut Ui) {
 }
 
 fn shape_items(app: &mut SlideApp, ui: &mut Ui) {
-    MenuItem::command("text.edit").label(tl!("Edit Text")).show(ui);
+    let single = app.session.active().and_then(|st| {
+        let [id] = st.selection.shapes.as_slice() else { return None };
+        st.shape(*id)
+    });
+    if let Some(shape) = single.filter(|sh| sh.sign_text.is_some()) {
+        MenuItem::command(CommandRef::with_params("app.dialog", json!({"id": "signText", "shapeId": shape.id})))
+            .label(tl!("Edit Sign Text…"))
+            .show(ui);
+    } else {
+        MenuItem::command("text.edit").label(tl!("Edit Text")).show(ui);
+        if single.is_some_and(|sh| sh.text.is_some() && !sh.locked && matches!(sh.kind, deckcraft_model::ShapeKind::Shape)) {
+            MenuItem::command("signtext.convert").label(tl!("Convert to Sign Text")).show(ui);
+        }
+    }
     if app.session.active().is_some_and(|st| st.selection.shapes.len() == 1 && st.selected_shapes().iter().all(|shape| !shape.is_line())) {
         MenuItem::command(CommandRef::with_params("shape.editPoints", json!({"on": true}))).label(tl!("Edit Points")).show(ui);
     }
@@ -176,6 +189,7 @@ fn shape_items(app: &mut SlideApp, ui: &mut Ui) {
         });
     }
     let locked = app.session.active().is_some_and(|st| st.selected_shapes().iter().all(|shape| shape.locked));
+    MenuItem::command("arrange.frameSelection").label(tl!("Frame Selection")).show(ui);
     MenuItem::command(CommandRef::with_params("shape.lock", json!({"locked": !locked}))).label(tl!(if locked { "Unlock" } else { "Lock" })).show(ui);
     let picture = app
         .session
