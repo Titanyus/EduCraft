@@ -67,3 +67,38 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
         app.run("signtext.create", params).map(|_| ())
     }
 }
+
+impl SlideApp {
+    pub(crate) fn convert_sign_text(&mut self, id: ShapeId, path: &str) -> Result<Value, String> {
+        let result = self.run("signtext.convert", json!({"id": id, "library": path}))?;
+        if result["unresolved"].as_array().is_some_and(|spans| !spans.is_empty()) {
+            self.set_status(crate::i18n::t_flat("Some words have no unique sign image and were kept as text.").to_string());
+        }
+        Ok(result)
+    }
+}
+
+pub(crate) fn library_open(app: &SlideApp, ctx: &Context, params: &Value) -> HostedParamDialog {
+    let mut fields = DialogFields::new();
+    if let Some(id) = params["shapeId"].as_u64() {
+        fields.set("shapeId", id.to_string());
+    }
+    fields.set("path", app.ui.sign_library.clone().unwrap_or_default());
+    HostedParamDialog::new(ctx, "signLibrary", fields, |fields| {
+        let rows = vec![Param::new("path", tl!("Local folder containing the sign images"), ParamKind::text("")).full_width()];
+        ParamDialog::new("signLibrary", tl!("Sign Library Folder"), rows).values(Bind::bound(fields)).layout(ParamLayout::Document)
+    })
+}
+
+pub(crate) fn library_finish(app: &mut SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
+    let path = result.fields.text("path").unwrap_or_default();
+    let path = path.trim().trim_matches('"');
+    if path.is_empty() || !std::path::Path::new(path).is_dir() {
+        return Err(crate::i18n::t_flat("Enter the path to an existing local sign library folder.").into());
+    }
+    if let Some(id) = result.fields.text("shapeId").and_then(|s| s.parse::<u32>().ok()) {
+        app.convert_sign_text(ShapeId(id), path)?;
+    }
+    app.ui.sign_library = Some(path.to_owned());
+    Ok(())
+}

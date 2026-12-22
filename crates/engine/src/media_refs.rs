@@ -183,6 +183,9 @@ macro_rules! walkers {
             link(&$($m)? s.click, f);
             link(&$($m)? s.hover, f);
             if let Some(sign_text) = &$($m)? s.sign_text {
+                for style in &$($m)? sign_text.styles {
+                    run(&$($m)? style.props, f);
+                }
                 for annotation in &$($m)? sign_text.annotations {
                     for picture in &$($m)? annotation.pictures {
                         f(&$($m)? picture.media);

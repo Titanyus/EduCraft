@@ -1,7 +1,11 @@
 //! Shared layout for native sign text. Text and pictures travel as one unit when a line wraps.
 
 use deckcraft_geom::Rect;
-use deckcraft_model::{MediaId, Shape, SignPicture, SignText, resolve::Ctx, text::TextBody};
+use deckcraft_model::{
+    MediaId, Shape, SignPicture, SignStyle, SignText,
+    resolve::Ctx,
+    text::{Align, Run, TextBody},
+};
 use deckcraft_text::{NoFields, Opts, TextLayout};
 
 const PAD: f64 = 10.0;
@@ -34,13 +38,14 @@ struct Unit<'a> {
     width: f64,
     pictures: &'a [SignPicture],
     picture_height: f64,
+    align: Option<Align>,
 }
 
 fn picture_width(p: &SignPicture) -> f64 {
     if p.aspect.is_finite() && p.aspect > 0.0 { p.aspect.min(100_000.0) * PICTURE_HEIGHT } else { PICTURE_HEIGHT }
 }
 
-fn unit<'a>(ctx: &Ctx, text: &str, pictures: &'a [SignPicture], available: f64) -> Unit<'a> {
+fn unit<'a>(ctx: &Ctx, text: &str, start: usize, styles: &[SignStyle], pictures: &'a [SignPicture], available: f64) -> Unit<'a> {
     let mut body = TextBody::from_text(text);
     body.body.inset_l = Some(0.0);
     body.body.inset_r = Some(0.0);
@@ -48,7 +53,27 @@ fn unit<'a>(ctx: &Ctx, text: &str, pictures: &'a [SignPicture], available: f64) 
     body.body.inset_b = Some(0.0);
     body.body.wrap = Some(false);
     for para in &mut body.paragraphs {
+        para.props.align = Some(Align::Left);
         para.def_props.size = Some(16.0);
+    }
+    if let Some(para) = body.paragraphs.first_mut() {
+        let mut runs = Vec::new();
+        let mut cursor = 0;
+        for style in styles.iter().skip_while(|style| style.end <= start).take_while(|style| style.start < start + text.len()) {
+            let from = style.start.saturating_sub(start).max(cursor);
+            let to = style.end.saturating_sub(start).min(text.len());
+            if let Some(segment) = text.get(from..to).filter(|s| !s.is_empty()) {
+                if cursor < from {
+                    runs.push(Run::new(&text[cursor..from]));
+                }
+                runs.push(Run::with(segment, style.props.clone()));
+                cursor = to;
+            }
+        }
+        if cursor < text.len() {
+            runs.push(Run::new(&text[cursor..]));
+        }
+        para.runs = runs;
     }
     let rect = Rect::new(0.0, 0.0, 1_000_000.0, LABEL_HEIGHT);
     let label = deckcraft_text::layout(ctx, &Shape::default(), &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
@@ -56,14 +81,24 @@ fn unit<'a>(ctx: &Ctx, text: &str, pictures: &'a [SignPicture], available: f64) 
     let gaps = PICTURE_GAP * pictures.len().saturating_sub(1) as f64;
     let natural = pictures.iter().map(picture_width).sum::<f64>();
     let scale = if natural > 0.0 { ((available - gaps).max(1.0) / natural).min(1.0) } else { 0.0 };
-    Unit { body, label, text_width, width: text_width.max(natural * scale + gaps), pictures, picture_height: PICTURE_HEIGHT * scale }
+    let align = styles.iter().find(|style| style.start <= start && start < style.end).and_then(|style| style.align);
+    Unit { body, label, text_width, width: text_width.max(natural * scale + gaps), pictures, picture_height: PICTURE_HEIGHT * scale, align }
 }
 
-fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64) {
+fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, width: f64) {
     let images_height = line.iter().map(|(_, u)| u.picture_height).fold(0.0, f64::max);
     let text_y = *y + images_height + if images_height > 0.0 { PICTURE_GAP } else { 0.0 };
+    let baseline = |unit: &Unit| unit.label.lines.first().map_or(0.0, |l| l.baseline);
+    let max_baseline = line.iter().map(|(_, unit)| baseline(unit)).fold(0.0, f64::max);
+    let slack = line.last().map_or(0.0, |(x, unit)| (width - PAD - x - unit.width).max(0.0));
+    let shift = match line.first().and_then(|(_, unit)| unit.align) {
+        Some(Align::Center) => slack / 2.0,
+        Some(Align::Right) => slack,
+        _ => 0.0,
+    };
     let mut text_height = LABEL_HEIGHT;
     for (x, unit) in line.drain(..) {
+        let x = x + shift;
         let scale = unit.picture_height / PICTURE_HEIGHT;
         let images_width =
             unit.pictures.iter().map(|p| picture_width(p) * scale).sum::<f64>() + PICTURE_GAP * unit.pictures.len().saturating_sub(1) as f64;
@@ -73,8 +108,15 @@ fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64) {
             out.pictures.push((pic.media, Rect::new(image_x, *y, image_x + w, *y + unit.picture_height)));
             image_x += w + PICTURE_GAP;
         }
-        text_height = text_height.max(unit.label.content_height);
-        out.labels.push(Label { body: unit.body, rect: unit.label.inner, text: unit.label, x: x + (unit.width - unit.text_width) / 2.0, y: text_y });
+        let offset = max_baseline - baseline(&unit);
+        text_height = text_height.max(unit.label.content_height + offset);
+        out.labels.push(Label {
+            body: unit.body,
+            rect: unit.label.inner,
+            text: unit.label,
+            x: x + (unit.width - unit.text_width) / 2.0,
+            y: text_y + offset,
+        });
         out.width = out.width.max(x + unit.width + PAD);
     }
     *y = text_y + text_height + LINE_GAP;
@@ -95,7 +137,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         let rest = &sign.text[offset..end];
         let Some(ch) = rest.chars().next() else { break };
         if matches!(ch, '\r' | '\n') {
-            finish_line(&mut out, &mut line, &mut y);
+            finish_line(&mut out, &mut line, &mut y, width);
             x = PAD;
             offset += if rest.starts_with("\r\n") { 2 } else { 1 };
             continue;
@@ -133,9 +175,9 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
                 }
             }
         }
-        let u = unit(ctx, &rest[..word_len], pictures, width - 2.0 * PAD);
+        let u = unit(ctx, &rest[..word_len], offset, &sign.styles, pictures, width - 2.0 * PAD);
         if !line.is_empty() && x + u.width + PAD > width {
-            finish_line(&mut out, &mut line, &mut y);
+            finish_line(&mut out, &mut line, &mut y, width);
             x = PAD;
         }
         let next = x + u.width;
@@ -143,7 +185,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         x = next;
         offset += word_len;
     }
-    finish_line(&mut out, &mut line, &mut y);
+    finish_line(&mut out, &mut line, &mut y, width);
     out.height = y - LINE_GAP + PAD;
     out
 }

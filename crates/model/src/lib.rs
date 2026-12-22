@@ -381,9 +381,20 @@ pub struct Shape {
 pub struct SignText {
     pub text: String,
     pub annotations: Vec<SignAnnotation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<SignStyle>,
     /// Width in the object's unscaled coordinate space.
     pub width: f64,
     pub framed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SignStyle {
+    pub start: usize,
+    pub end: usize,
+    pub props: text::RunProps,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<text::Align>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

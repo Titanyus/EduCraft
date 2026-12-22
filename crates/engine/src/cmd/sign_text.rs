@@ -3,7 +3,8 @@
 use deckcraft_color::SchemeSlot;
 use deckcraft_geom::Xfrm;
 use deckcraft_model::{
-    ColorRef, Fill, Geom, Line, MediaId, Presentation, Shape, ShapeId, ShapeKind, SignAnnotation, SignPicture, SignText, resolve::Ctx,
+    ColorRef, Fill, Geom, Line, MediaId, Presentation, Shape, ShapeId, ShapeKind, SignAnnotation, SignPicture, SignStyle, SignText,
+    resolve::{self, Ctx},
 };
 use deckcraft_render::sign_text::{MAX_PICTURES_PER_ANNOTATION, MAX_TEXT_BYTES};
 use serde::Deserialize;
@@ -34,7 +35,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Convert to Sign Text",
             [],
             None,
-            "{id?, framed?, annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?, framed?, library?: local image folder, annotations?, dictionary?, images?} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -143,6 +144,25 @@ fn update_text(sign: &mut SignText, text: &str) {
         sign.text[prefix..].chars().rev().zip(text[prefix..].chars().rev()).take_while(|(a, b)| a == b).map(|(ch, _)| ch.len_utf8()).sum::<usize>();
     let old_tail = sign.text.len() - suffix;
     let new_tail = text.len() - suffix;
+    let mut styles = Vec::new();
+    for style in &sign.styles {
+        let end = style.end.min(prefix);
+        if style.start < end {
+            styles.push(SignStyle { end, ..style.clone() });
+        }
+    }
+    if prefix < new_tail
+        && let Some(style) = sign.styles.iter().find(|r| r.start <= prefix && prefix < r.end).or_else(|| sign.styles.last())
+    {
+        styles.push(SignStyle { start: prefix, end: new_tail, ..style.clone() });
+    }
+    for style in &sign.styles {
+        let start = style.start.max(old_tail);
+        if start < style.end && style.end <= sign.text.len() {
+            styles.push(SignStyle { start: new_tail + (start - old_tail), end: new_tail + (style.end - old_tail), ..style.clone() });
+        }
+    }
+    sign.styles = styles;
     let starts: std::collections::HashSet<_> = text.unicode_word_indices().map(|(i, _)| i).collect();
     let ends: std::collections::HashSet<_> = text.unicode_word_indices().map(|(i, w)| i + w.len()).collect();
     let old_len = sign.text.len();
@@ -253,7 +273,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     if st.selection.target != Target::Slides || p.get("text").is_none() {
         return Err(bad(CREATE, "sign text needs a slide and text"));
     }
-    let mut sign = SignText { text: String::new(), annotations: Vec::new(), width: 360.0, framed: false };
+    let mut sign = SignText { text: String::new(), annotations: Vec::new(), styles: Vec::new(), width: 360.0, framed: false };
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let mut shape = Shape {
         name: "Sign Text".into(),
@@ -276,11 +296,41 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     if shape.ph.is_some() {
         super::edit::detach_on_slide(&st.doc, &st.selection, std::slice::from_mut(&mut shape));
     }
-    let text = shape.text.as_ref().ok_or_else(|| bad(CONVERT, "select a shape with text"))?.text();
+    let body = shape.text.as_ref().filter(|body| !body.is_empty()).ok_or_else(|| bad(CONVERT, "select a shape with text"))?;
+    let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(CONVERT, "no slide layout"))?;
+    let mut text = String::new();
+    let mut styles = Vec::new();
+    for (index, para) in body.paragraphs.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        let align = resolve::para(&ctx, &shape, para).align;
+        for r in &para.runs {
+            let start = text.len();
+            if matches!(r.kind, deckcraft_model::text::RunKind::Break) {
+                text.push('\n');
+            } else {
+                text.push_str(&r.text);
+            }
+            if start < text.len() {
+                let mut props = resolve::run(&ctx, &shape, para, &r.props);
+                props.font = Some(resolve::font_family(&ctx, &props));
+                props.size = props.size.or(Some(18.0));
+                styles.push(SignStyle { start, end: text.len(), props, align });
+            }
+        }
+    }
     let x = xfrm_of(&st.doc, &st.selection, &shape);
     shape.xfrm = Some(x);
-    let mut sign = SignText { text, annotations: Vec::new(), width: x.w.clamp(60.0, 4000.0), framed: false };
-    let unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
+    let mut sign = SignText { text, annotations: Vec::new(), styles, width: x.w.clamp(60.0, 4000.0), framed: false };
+    let mut unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
+    if let Some(library) = p.get("library") {
+        let path = library.as_str().filter(|p| !p.trim().is_empty()).ok_or_else(|| bad(CONVERT, "specify a local sign-image folder"))?;
+        if !sign.annotations.is_empty() || p.get("dictionary").is_some() || p.get("annotations").is_some() {
+            return Err(bad(CONVERT, "supply either a library folder or explicit image mappings"));
+        }
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path))?;
+    }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
     Ok(json!({"id": id, "unresolved": unresolved}))
@@ -319,6 +369,59 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn converts_a_formatted_slide_text_box_using_local_sign_images() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!("educraft-sign-library-{}", std::process::id()));
+        std::fs::create_dir(&directory).map_err(|e| bad(CONVERT, e.to_string()))?;
+        struct TestLibrary(std::path::PathBuf);
+        impl Drop for TestLibrary {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let library = TestLibrary(directory);
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [190, 18, 88, 255].repeat(16) }.to_png();
+        std::fs::write(library.0.join("Apfel.png"), png).map_err(|e| bad(CONVERT, e.to_string()))?;
+        std::fs::write(library.0.join("gebaerden_config.txt"), "E:Äpfel|Apfel\n").map_err(|e| bad(CONVERT, e.to_string()))?;
+
+        let mut s = Session::with_new();
+        let inserted = s.execute("insert.textBox", &json!({"text":"Äpfel und Apfel", "rect":[90, 90, 300, 70]}))?;
+        let id = id_param(&inserted, "id", CONVERT)?.ok_or_else(|| bad(CONVERT, "missing text box"))?;
+        s.edit(|doc, sel| {
+            let body = crate::shapes_mut(doc, sel)
+                .and_then(|shapes| deckcraft_model::find_shape_mut(shapes, id))
+                .and_then(|s| s.text.as_mut())
+                .ok_or_else(|| bad(CONVERT, "missing source text"))?;
+            let para = &mut body.paragraphs[0];
+            para.props.align = Some(deckcraft_model::text::Align::Center);
+            para.runs = vec![
+                deckcraft_model::text::Run::with(
+                    "Äpfel",
+                    deckcraft_model::text::RunProps { font: Some("DejaVu Sans".into()), size: Some(33.0), bold: Some(true), ..Default::default() },
+                ),
+                deckcraft_model::text::Run::with(" und Apfel", deckcraft_model::text::RunProps { italic: Some(true), ..Default::default() }),
+            ];
+            Ok(())
+        })?;
+        let result = s.execute(CONVERT, &json!({"library": library.0}))?;
+        let shape = s.doc()?.shape(id).ok_or_else(|| bad(CONVERT, "missing converted object"))?;
+        let sign = shape.sign_text.as_ref().ok_or_else(|| bad(CONVERT, "expected native sign text"))?;
+        assert_eq!(sign.text, "Äpfel und Apfel");
+        assert_eq!(sign.annotations.len(), 2);
+        assert_eq!(sign.annotations[0].pictures[0].media, sign.annotations[1].pictures[0].media);
+        assert!(result["unresolved"].as_array().is_some_and(|spans| spans.len() == 1));
+        assert_eq!(sign.styles[0].props.font.as_deref(), Some("DejaVu Sans"));
+        assert_eq!(sign.styles[0].props.size, Some(33.0));
+        assert_eq!(sign.styles[0].props.bold, Some(true));
+        assert_eq!(sign.styles[1].props.italic, Some(true));
+        assert_eq!(sign.styles[0].align, Some(deckcraft_model::text::Align::Center));
+        s.execute("edit.undo", &json!({}))?;
+        let st = s.doc()?;
+        assert!(st.shape(id).is_some_and(|sh| sh.text.is_some() && sh.sign_text.is_none()));
+        assert!(st.doc.media.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn persists_one_editable_object_with_sign_media_and_reflows() -> Result<()> {
