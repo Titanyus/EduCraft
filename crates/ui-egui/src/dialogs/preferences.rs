@@ -48,6 +48,7 @@ pub(crate) struct PrefDraft {
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
     sign_library: String,
+    sign_alphabet: String,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -100,6 +101,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
         sign_library: app.ui.sign_library.clone().unwrap_or_default(),
+        sign_alphabet: app.ui.sign_alphabet.clone(),
     }
 }
 
@@ -120,6 +122,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         app.ui.language.clone_from(&draft.language);
     }
     app.ui.sign_library = (!draft.sign_library.is_empty()).then(|| draft.sign_library.clone());
+    app.ui.sign_alphabet.clone_from(&draft.sign_alphabet);
     let prefs = &mut app.session.prefs;
     macro_rules! assign {
         ($($field:ident),+ $(,)?) => {
@@ -322,7 +325,19 @@ impl PreferencesModel for PreferencesDialog {
         if !cfg!(target_arch = "wasm32") {
             page.groups.push(GroupSpec::new(
                 Some(tl!("Gebärdentext")),
-                vec![RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad")],
+                vec![
+                    RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad"),
+                    RowSpec::new(
+                        "signAlphabet",
+                        tl!("Anfangsbuchstaben von Namen"),
+                        RowKind::choice(
+                            super::sign_text::alphabet(&d.sign_alphabet),
+                            vec![Entry::new("pms", tl!("PMS")), Entry::new("fingeralphabet", tl!("Fingeralphabet"))],
+                        ),
+                    )
+                    .pills(true)
+                    .keywords("Gebärden Namen Initialen PMS Fingeralphabet"),
+                ],
             ));
         }
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
@@ -531,6 +546,9 @@ impl StackDialog for PreferencesDialog {
         let value = if field == "language" {
             let code = value.as_str().and_then(crate::i18n::normalize_pref).ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(code)
+        } else if field == "signAlphabet" {
+            let name = value.as_str().filter(|name| super::sign_text::alphabet(name) == *name).map(str::to_owned);
+            json!(name.ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?)
         } else if field == "signLibrary" {
             let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(super::sign_text::normalize_library_path(path)?.unwrap_or_default())

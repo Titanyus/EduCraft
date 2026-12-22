@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::sign_library::Alphabet;
 use super::{CommandSpec, bad, cmd, has_selection, has_slide, id_param, xfrm_of};
 use crate::{Result, Session, Target};
 
@@ -18,6 +19,9 @@ const CREATE: &str = "signtext.create";
 const CONVERT: &str = "signtext.convert";
 const SET: &str = "signtext.set";
 const INSPECT: &str = "signtext.inspect";
+const REFRESH: &str = "signtext.refresh";
+const HIDE: &str = "signtext.hideSign";
+const TO_TEXT: &str = "signtext.toText";
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
@@ -35,7 +39,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "In Gebärdentext umwandeln",
             [],
             None,
-            "{id?, framed?, library?: local image folder, annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?, framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -44,14 +48,54 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext bearbeiten",
             [],
             None,
-            "{id?, text?, library?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, text?, library?, alphabet?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
         cmd!(query "signtext.inspect", "Gebärdentext prüfen", [], None, "{id?} → original text, picture annotations and layout options", has_selection, inspect),
         cmd!(query "signtext.alternatives", "Alternative Gebärden suchen", [], None,
-            "{id?, start, end, library} → possible images for a word or phrase", has_selection, alternatives),
-        cmd!("signtext.replaceSign", "Gebärdenbild ersetzen", [], None, "{id?, start, end, library, key} → {id}", has_selection, replace_sign),
+            "{id?, start, end, library, alphabet?} → possible images for a word or phrase", has_selection, alternatives),
+        cmd!(query "signtext.search", "Gebärden suchen", [], None,
+            "{query, library, alphabet?, limit?: 1-16 (default 3)} → the best matching images of the whole folder, best first", has_slide, search),
+        cmd!(
+            "signtext.replaceSign",
+            "Gebärdenbild ersetzen",
+            [],
+            None,
+            "{id?, start, end, library, key: from signtext.alternatives or signtext.search, alphabet?} → {id}",
+            has_selection,
+            replace_sign
+        ),
+        cmd!(
+            "signtext.hideSign",
+            "Gebärde ausblenden",
+            [],
+            None,
+            "{id?, start, end, hidden?: bool (default true; false shows the same picture again), library?: local image folder to look up a word that had no picture, alphabet?} → {id}",
+            has_selection,
+            hide_sign
+        ),
+        cmd!(
+            "signtext.toText",
+            "In normalen Text umwandeln",
+            [],
+            None,
+            "{id?} → {id} of the same object as a text box; its sign pictures are removed",
+            has_selection,
+            to_text
+        ),
+        // Completes what was just typed, so it belongs to that edit and is no undo step of its own.
+        CommandSpec {
+            id: "signtext.refresh",
+            label: "Gebärdenbilder ergänzen",
+            menu: &[],
+            shortcut: None,
+            params: "{id?, library, alphabet?} — add pictures to the words that have none; not an undo step → {id, unresolved}",
+            enabled: has_selection,
+            run: refresh,
+            journal: false,
+            undoable: false,
+        },
     ]
 }
 
@@ -102,7 +146,13 @@ fn pictures(doc: &Presentation, params: &Value, sign: &mut SignText, command: &s
                 return Err(bad(command, "an annotation must contain one to eight pictures"));
             }
             let images = entry.pictures.into_iter().map(|p| picture(doc, p, command)).collect::<Result<_>>()?;
-            sign.annotations.push(SignAnnotation { start: entry.start, end: entry.start + surface.len(), pictures: images });
+            sign.annotations.push(SignAnnotation {
+                start: entry.start,
+                end: entry.start + surface.len(),
+                pictures: images,
+                ambiguous: false,
+                hidden: false,
+            });
         }
         sign.annotations.sort_by_key(|a| a.start);
         if sign.annotations.windows(2).any(|p| p[0].end > p[1].start) {
@@ -125,7 +175,7 @@ fn pictures(doc: &Presentation, params: &Value, sign: &mut SignText, command: &s
             {
                 let media = serde_json::from_value(media.clone()).map_err(|e| bad(command, format!("invalid media ID: {e}")))?;
                 let image = picture(doc, PictureInput { sign_id: (*sign_id).into(), media }, command)?;
-                assigned.push(SignAnnotation { start: span.start, end: span.end, pictures: vec![image] });
+                assigned.push(SignAnnotation { start: span.start, end: span.end, pictures: vec![image], ambiguous: false, hidden: false });
                 continue;
             }
             unresolved.push(json!({"start": span.start, "end": span.end, "candidates": span.candidates}));
@@ -136,15 +186,21 @@ fn pictures(doc: &Presentation, params: &Value, sign: &mut SignText, command: &s
     Ok(unresolved)
 }
 
+/// Byte lengths of the start and the end that `old` and `new` share.
+fn common_ends(old: &str, new: &str) -> (usize, usize) {
+    let prefix = old.chars().zip(new.chars()).take_while(|(a, b)| a == b).map(|(ch, _)| ch.len_utf8()).sum::<usize>();
+    let suffix = old[prefix..].chars().rev().zip(new[prefix..].chars().rev()).take_while(|(a, b)| a == b).map(|(ch, _)| ch.len_utf8()).sum::<usize>();
+    (prefix, suffix)
+}
+
 /// Keep ranges on unchanged words before and after the edit. The changed middle is reassigned
 /// explicitly or on the next catalog lookup, so an old sign cannot land on a changed word.
 fn update_text(sign: &mut SignText, text: &str) {
     if text == sign.text {
         return;
     }
-    let prefix = sign.text.chars().zip(text.chars()).take_while(|(a, b)| a == b).map(|(ch, _)| ch.len_utf8()).sum::<usize>();
-    let suffix =
-        sign.text[prefix..].chars().rev().zip(text[prefix..].chars().rev()).take_while(|(a, b)| a == b).map(|(ch, _)| ch.len_utf8()).sum::<usize>();
+    let (prefix, suffix) = common_ends(&sign.text, text);
+    let first = sign.styles.first().cloned();
     let old_tail = sign.text.len() - suffix;
     let new_tail = text.len() - suffix;
     let mut styles = Vec::new();
@@ -166,24 +222,63 @@ fn update_text(sign: &mut SignText, text: &str) {
         }
     }
     sign.styles = styles;
+    if text.is_empty() {
+        sign.styles.extend(first.map(|style| SignStyle { start: 0, end: 0, ..style }));
+    }
+    move_annotations(sign, text);
+    sign.text = text.to_owned();
+}
+
+/// Move the pictures of `sign` along to `text`, dropping those of words the edit touched.
+pub(super) fn move_annotations(sign: &mut SignText, text: &str) {
+    let (prefix, suffix) = common_ends(&sign.text, text);
+    let old_tail = sign.text.len() - suffix;
+    let new_tail = text.len() - suffix;
     let starts: std::collections::HashSet<_> = text.unicode_word_indices().map(|(i, _)| i).collect();
     let ends: std::collections::HashSet<_> = text.unicode_word_indices().map(|(i, w)| i + w.len()).collect();
-    let old_len = sign.text.len();
-    sign.annotations.retain_mut(|a| {
-        if a.start >= a.end || a.end > old_len {
-            return false;
+    let whole = |start: usize, end: usize| starts.contains(&start) && ends.contains(&end);
+    let old = std::mem::take(&mut sign.annotations);
+    // Where the search goes on for words between two separate changes (Replace All).
+    let mut next = prefix;
+    for mut a in old {
+        let Some(surface) = sign.text.get(a.start..a.end).filter(|s| !s.is_empty()) else { continue };
+        let start = if a.end <= prefix {
+            Some(a.start)
+        } else if a.start >= old_tail {
+            Some(new_tail + a.start - old_tail)
+        } else {
+            let middle = text.get(next..new_tail).unwrap_or_default();
+            middle.match_indices(surface).map(|(i, _)| next + i).find(|i| whole(*i, i + surface.len()))
+        };
+        let Some(start) = start.filter(|start| whole(*start, start + surface.len())) else { continue };
+        a.end = start + surface.len();
+        a.start = start;
+        next = next.max(a.end);
+        sign.annotations.push(a);
+    }
+}
+
+/// Refit the boxes of the sign text on slide `index` whose text differs from `before`.
+pub(super) fn refit_changed(doc: &mut Presentation, index: usize, before: &deckcraft_model::Slide) {
+    let mut fitted = Vec::new();
+    if let Some(slide) = doc.slides.get(index)
+        && let Some(ctx) = Ctx::for_slide(doc, slide)
+    {
+        deckcraft_model::walk(&before.shapes, &mut |old, _| {
+            let sign = deckcraft_model::find_shape(&slide.shapes, old.id).and_then(|sh| sh.sign_text.as_ref());
+            if let Some(sign) = sign.filter(|sign| old.sign_text.as_ref() != Some(sign)) {
+                let mut shape = old.clone();
+                place(&ctx, &mut shape, sign.clone(), false);
+                fitted.push(shape);
+            }
+        });
+    }
+    let Some(slide) = doc.slides.get_mut(index).map(std::sync::Arc::make_mut) else { return };
+    for shape in fitted {
+        if let Some(target) = deckcraft_model::find_shape_mut(&mut slide.shapes, shape.id) {
+            *target = shape;
         }
-        if a.end <= prefix {
-            return starts.contains(&a.start) && ends.contains(&a.end);
-        }
-        if a.start < old_tail {
-            return false;
-        }
-        a.start = new_tail + a.start - old_tail;
-        a.end = new_tail + a.end - old_tail;
-        starts.contains(&a.start) && ends.contains(&a.end)
-    });
-    sign.text = text.to_owned();
+    }
 }
 
 fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) -> Result<Vec<Value>> {
@@ -242,7 +337,7 @@ fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) ->
             .ok_or_else(|| bad(command, "Wähle ein eingebettetes Gebärdenbild aus."))?;
         let image = picture(doc, PictureInput { media, sign_id: phrase.into() }, command)?;
         sign.annotations.retain(|a| a.end <= start || a.start >= end);
-        sign.annotations.push(SignAnnotation { start, end, pictures: vec![image] });
+        sign.annotations.push(SignAnnotation { start, end, pictures: vec![image], ambiguous: false, hidden: false });
         sign.annotations.sort_by_key(|a| a.start);
     }
     Ok(unresolved)
@@ -279,10 +374,16 @@ pub(crate) fn resize_frame(doc: &mut Presentation, sel: &crate::Selection, id: S
 fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
     let st = s.doc()?;
     let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(command, "Kein Folienlayout vorhanden."))?;
-    let bounds = deckcraft_render::sign_text::layout(&ctx, &sign);
+    place(&ctx, shape, sign, reflow);
+    Ok(())
+}
+
+/// Give `shape` the sign text and the box it needs. Unless it reflows, the shape keeps its scale.
+fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
+    let bounds = deckcraft_render::sign_text::layout(ctx, &sign);
     let mut x = shape.xfrm.unwrap_or_default();
     let (sx, sy) = if let Some(prior) = shape.sign_text.as_ref().filter(|_| !reflow) {
-        let metrics = deckcraft_render::sign_text::layout(&ctx, prior);
+        let metrics = deckcraft_render::sign_text::layout(ctx, prior);
         (x.w / metrics.width, x.h / metrics.height)
     } else {
         (1.0, 1.0)
@@ -298,6 +399,15 @@ fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, r
     shape.fill = Some(Fill::None);
     shape.descr.clone_from(&sign.text);
     shape.sign_text = Some(sign);
+}
+
+/// Write `sign` back to shape `id` on the current slide and refit its box.
+pub(super) fn store(doc: &mut Presentation, sel: &crate::Selection, id: ShapeId, sign: SignText) -> Result<()> {
+    let gone = || bad(SET, "Das Objekt ist nicht mehr auf der Folie.");
+    let mut shape = super::current_shapes(doc, sel).and_then(|list| deckcraft_model::find_shape(list, id)).cloned().ok_or_else(gone)?;
+    let ctx = super::text::ctx_for(doc, sel).ok_or_else(|| bad(SET, "Kein Folienlayout vorhanden."))?;
+    place(&ctx, &mut shape, sign, false);
+    *crate::shapes_mut(doc, sel).and_then(|tree| deckcraft_model::find_shape_mut(tree, id)).ok_or_else(gone)? = shape;
     Ok(())
 }
 
@@ -392,13 +502,14 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         picture_gap: SignText::default_picture_gap(),
         min_height: 0.0,
     };
+    let alphabet = alphabet(p, CONVERT)?;
     let mut unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
     if let Some(library) = p.get("library") {
         let path = library.as_str().filter(|p| !p.trim().is_empty()).ok_or_else(|| bad(CONVERT, "Gib einen lokalen Gebärdenordner an."))?;
         if !sign.annotations.is_empty() || p.get("dictionary").is_some() || p.get("annotations").is_some() {
             return Err(bad(CONVERT, "supply either a library folder or explicit image mappings"));
         }
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, false))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, false))?;
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
@@ -410,7 +521,8 @@ fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
         let target = crate::shapes_mut(doc, sel)
             .and_then(|tree| deckcraft_model::find_shape_mut(tree, shape.id))
             .ok_or_else(|| bad(command, "Das Objekt ist nicht mehr auf der Folie."))?;
-        if sel.text.as_ref().is_some_and(|t| t.shape == shape.id) {
+        let same_text = target.sign_text.as_ref().zip(shape.sign_text.as_ref()).is_some_and(|(a, b)| a.text == b.text);
+        if !same_text && sel.text.as_ref().is_some_and(|t| t.shape == shape.id) {
             sel.text = None;
         }
         *target = shape;
@@ -423,13 +535,91 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let mut shape = st.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(SET, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
     let mut sign = shape.sign_text.clone().ok_or_else(|| bad(SET, "Wähle ein Gebärdenobjekt aus."))?;
+    let alphabet = alphabet(p, SET)?;
     let mut unresolved = options(&st.doc, p, &mut sign, SET)?;
     if let Some(path) = super::str_param(p, "library") {
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, true))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, true))?;
     }
     layout_shape(s, &mut shape, sign, SET, p.get("width").is_some())?;
     replace(s, shape, SET)?;
     Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
+    p.get("alphabet")
+        .map_or(Ok(Alphabet::default()), |v| serde_json::from_value(v.clone()).map_err(|_| bad(command, "alphabet must be pms or fingeralphabet")))
+}
+
+fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = selected(s, p, REFRESH)?;
+    let path = super::str_param(p, "library").ok_or_else(|| bad(REFRESH, "Wähle einen Gebärdenordner aus."))?;
+    let alphabet = alphabet(p, REFRESH)?;
+    let shape = s.doc()?.shape(id).filter(|sh| !sh.locked).ok_or_else(|| bad(REFRESH, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let mut sign = shape.sign_text.clone().ok_or_else(|| bad(REFRESH, "Wähle ein Gebärdenobjekt aus."))?;
+    let before = sign.annotations.len();
+    let unresolved = s.edit(|doc, sel| {
+        let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+        if sign.annotations.len() != before {
+            store(doc, sel, id, sign)?;
+        }
+        Ok(unresolved)
+    })?;
+    Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = selected(s, p, HIDE)?;
+    let mut sign = s
+        .doc()?
+        .shape(id)
+        .filter(|sh| !sh.locked)
+        .and_then(|sh| sh.sign_text.clone())
+        .ok_or_else(|| bad(HIDE, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let (range, _) = word_target(&sign, p, HIDE)?;
+    let alphabet = alphabet(p, HIDE)?;
+    let hidden = super::bool_or(p, "hidden", true);
+    let library = super::str_param(p, "library").filter(|_| !hidden);
+    if let Some(annotation) = sign.annotations.iter_mut().find(|a| a.start == range.start && a.end == range.end) {
+        annotation.hidden = hidden;
+    } else if hidden {
+        sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures: Vec::new(), ambiguous: false, hidden });
+        sign.annotations.sort_by_key(|a| a.start);
+    }
+    // A word hidden before it had a picture is looked up like any other again.
+    sign.annotations.retain(|a| a.hidden || !a.pictures.is_empty());
+    s.edit(|doc, sel| {
+        if let Some(path) = library {
+            super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+        }
+        store(doc, sel, id, sign)
+    })?;
+    Ok(json!({"id": id}))
+}
+
+fn to_text(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = selected(s, p, TO_TEXT)?;
+    let mut shape = s.doc()?.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(TO_TEXT, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let sign = shape.sign_text.take().ok_or_else(|| bad(TO_TEXT, "Wähle ein Gebärdenobjekt aus."))?;
+    let mut body = super::sign_body::to_body(&sign);
+    for para in &mut body.paragraphs {
+        // A plain text box has its own default size, so the one shown here becomes explicit.
+        para.def_props.size = None;
+        for props in para.runs.iter_mut().map(|r| &mut r.props).chain([&mut para.end_props]) {
+            props.size = props.size.or(Some(super::sign_body::DEFAULT_SIZE));
+        }
+    }
+    body.body.autofit = Some(deckcraft_model::text::AutoFit::Shape);
+    body.body.wrap = Some(true);
+    shape.text = Some(body);
+    shape.text_box = true;
+    shape.geom = Geom::preset("rect");
+    // The text was its own description; a text box needs none.
+    if shape.descr == sign.text {
+        shape.descr.clear();
+    }
+    replace(s, shape, TO_TEXT)?;
+    super::text::fit_text_box(s, id)?;
+    Ok(json!({"id": id}))
 }
 
 fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
@@ -482,7 +672,7 @@ pub(super) fn format_native(s: &mut Session, ids: Vec<ShapeId>, change: impl Fn(
 }
 
 fn default_style(start: usize, end: usize) -> SignStyle {
-    SignStyle { start, end, props: deckcraft_model::text::RunProps { size: Some(16.0), ..Default::default() }, align: None }
+    SignStyle { start, end, props: deckcraft_model::text::RunProps { size: Some(super::sign_body::DEFAULT_SIZE), ..Default::default() }, align: None }
 }
 
 fn alternatives(s: &mut Session, p: &Value) -> Result<Value> {
@@ -492,7 +682,15 @@ fn alternatives(s: &mut Session, p: &Value) -> Result<Value> {
     let (range, current) = word_target(sign, p, command)?;
     let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
     let term = sign.text.get(range).ok_or_else(|| bad(command, "Ungültiger Wortbereich."))?;
-    Ok(json!(super::sign_library::alternatives(std::path::Path::new(root), term, current)?))
+    Ok(json!(super::sign_library::alternatives(std::path::Path::new(root), term, current, alphabet(p, command)?)?))
+}
+
+fn search(_: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.search";
+    let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
+    let query = super::str_param(p, "query").unwrap_or_default();
+    let limit = super::usize_param(p, "limit").unwrap_or(3).min(16);
+    Ok(json!(super::sign_library::search(std::path::Path::new(root), query, alphabet(p, command)?, limit)?))
 }
 
 fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
@@ -500,13 +698,13 @@ fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
     let id = selected(s, p, command)?;
     let mut shape = s.doc()?.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
     let mut sign = shape.sign_text.clone().ok_or_else(|| bad(command, "Wähle ein Gebärdenobjekt aus."))?;
-    let (range, current) = word_target(&sign, p, command)?;
+    let (range, _) = word_target(&sign, p, command)?;
     let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
     let key = super::str_param(p, "key").ok_or_else(|| bad(command, "Wähle ein Gebärdenbild aus."))?;
-    let term = sign.text.get(range.clone()).ok_or_else(|| bad(command, "Ungültiger Wortbereich."))?;
-    let picture = s.edit(|doc, _| super::sign_library::replace_picture(doc, std::path::Path::new(root), term, current, key))?;
+    let alphabet = alphabet(p, command)?;
+    let picture = s.edit(|doc, _| super::sign_library::replace_picture(doc, std::path::Path::new(root), key, alphabet))?;
     sign.annotations.retain(|a| a.end <= range.start || a.start >= range.end);
-    sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures: vec![picture] });
+    sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures: vec![picture], ambiguous: false, hidden: false });
     sign.annotations.sort_by_key(|a| a.start);
     layout_shape(s, &mut shape, sign, command, false)?;
     replace(s, shape, command)?;
@@ -516,6 +714,214 @@ fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of synthetic sign pictures, removed again when dropped.
+    struct TestLibrary(std::path::PathBuf);
+
+    impl TestLibrary {
+        /// `files` are paths below the folder with the shade of their picture.
+        fn new(name: &str, files: &[(&str, u8)]) -> Result<Self> {
+            let library = Self(std::env::temp_dir().join(format!("educraft-signs-{name}-{}", std::process::id())));
+            let failed = |e: std::io::Error| bad(CONVERT, e.to_string());
+            std::fs::create_dir(&library.0).map_err(failed)?;
+            for (file, shade) in files {
+                let path = library.0.join(file);
+                std::fs::create_dir_all(path.parent().unwrap_or(&library.0)).map_err(failed)?;
+                let png = deckcraft_render::Image { width: 4, height: 4, pixels: [*shade, 18, 88, 255].repeat(16) }.to_png();
+                std::fs::write(path, png).map_err(failed)?;
+            }
+            Ok(library)
+        }
+    }
+
+    impl Drop for TestLibrary {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sign(s: &Session) -> Result<SignText> {
+        let st = s.doc()?;
+        st.shapes().iter().find_map(|sh| sh.sign_text.clone()).ok_or_else(|| bad(SET, "no sign text"))
+    }
+
+    /// Each annotated word with the picture it shows.
+    fn shown(s: &Session) -> Result<Vec<(String, Option<String>)>> {
+        let sign = sign(s)?;
+        let picture = |a: &SignAnnotation| a.pictures.first().filter(|_| !a.hidden).map(|p| p.sign_id.clone());
+        Ok(sign.annotations.iter().map(|a| (sign.text[a.start..a.end].to_owned(), picture(a))).collect())
+    }
+
+    fn word(text: &str, picture: &str) -> (String, Option<String>) {
+        (text.to_owned(), Some(picture.to_owned()))
+    }
+
+    #[test]
+    fn numbered_duplicate_and_name_pictures_are_found() -> Result<()> {
+        let library = TestLibrary::new(
+            "variants",
+            &[
+                ("Apfel10.png", 1),
+                ("Apfel2.png", 2),
+                ("a/Brot.png", 3),
+                ("b/Brot.png", 3),
+                ("PMS/P.png", 4),
+                ("Fingeralphabet/P.png", 5),
+                ("U1.png", 6),
+            ],
+        )?;
+        std::fs::write(library.0.join("gebaerden_config.txt"), "N:Peter|P\n").map_err(|e| bad(CONVERT, e.to_string()))?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel Brot Peter Haus U"}))?;
+        let set = s.execute(SET, &json!({"library": library.0}))?;
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel2.png"), word("Brot", "a/Brot.png"), word("Peter", "PMS/P.png")]);
+        // Two different pictures are a choice to confirm; two copies of one picture are not.
+        assert_eq!(sign(&s)?.annotations.iter().map(|a| a.ambiguous).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(set["unresolved"].as_array().map(Vec::len), Some(3));
+        s.execute("signtext.replaceSign", &json!({"start": 0, "end": 5, "library": library.0, "key": "Apfel10.png"}))?;
+        assert!(!sign(&s)?.annotations[0].ambiguous);
+        s.execute(SET, &json!({"text": "Peter", "annotations": []}))?;
+        s.execute(REFRESH, &json!({"library": library.0, "alphabet": "fingeralphabet"}))?;
+        assert_eq!(shown(&s)?, [word("Peter", "Fingeralphabet/P.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn typing_on_the_slide_keeps_pictures_and_the_lookup_is_no_undo_step() -> Result<()> {
+        let library = TestLibrary::new("typing", &[("Apfel.png", 1), ("Brot.png", 2)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Ein Apfel"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        s.execute("text.edit", &json!({"at": [0, 4]}))?;
+        s.execute("text.insert", &json!({"text": "Brot "}))?;
+        assert_eq!(sign(&s)?.text, "Ein Brot Apfel");
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel.png")]);
+        let caret = s.doc()?.selection.text.as_ref().map(|t| t.caret);
+        let steps = s.doc()?.history.undo.len();
+        s.execute(REFRESH, &json!({"library": library.0}))?;
+        assert_eq!(shown(&s)?, [word("Brot", "Brot.png"), word("Apfel", "Apfel.png")]);
+        assert_eq!(s.doc()?.history.undo.len(), steps);
+        assert_eq!(s.doc()?.selection.text.as_ref().map(|t| t.caret), caret);
+        // Backspace in the text removes a character, not the object.
+        s.execute("text.delete", &json!({"dir": "backward"}))?;
+        assert_eq!(sign(&s)?.text, "Ein BrotApfel");
+        s.execute("edit.undo", &json!({}))?;
+        s.execute("edit.undo", &json!({}))?;
+        assert_eq!(sign(&s)?.text, "Ein Apfel");
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn every_picture_is_found_by_the_word_in_its_file_name() -> Result<()> {
+        let cases = [
+            ("A\u{308}pfel.png", "Äpfel"),
+            ("Guten_Morgen.PNG", "Guten Morgen"),
+            ("E-Mail.png", "E-Mail"),
+            ("01_Ball.png", "Ball"),
+            ("Bank (Geld).png", "Bank"),
+            ("Tisch [rund] 2.png", "Tisch"),
+            ("Haus - klein.png", "Haus"),
+            ("Tuer.png", "Tür"),
+            ("Strasse.png", "Straße"),
+            ("Spaß.png", "Spass"),
+            ("neue.png", "neue"),
+            ("3 Uhr.png", "3 Uhr"),
+            ("5.png", "5"),
+            ("Tiere/Hund.jpeg", "Hund"),
+            ("z.B..png", "z.B."),
+        ];
+        let library = TestLibrary::new("names", &cases.iter().map(|(file, _)| (*file, 9)).collect::<Vec<_>>())?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "x"}))?;
+        for (file, text) in cases {
+            s.execute(SET, &json!({"text": "x", "annotations": []}))?;
+            s.execute(SET, &json!({"text": text, "library": library.0}))?;
+            let found: Vec<_> = sign(&s)?.annotations.iter().flat_map(|a| a.pictures.clone()).map(|p| p.sign_id).collect();
+            assert_eq!(found, [file], "{text}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_picture_does_not_block_the_others() -> Result<()> {
+        let library = TestLibrary::new("damaged", &[("Apfel2.png", 1), ("Brot.png", 2)])?;
+        for file in ["Apfel1.png", "Haus.png"] {
+            std::fs::write(library.0.join(file), b"no picture").map_err(|e| bad(CONVERT, e.to_string()))?;
+        }
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Haus Apfel Brot"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel2.png"), word("Brot", "Brot.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn search_ranks_the_whole_folder_and_its_hits_can_be_inserted() -> Result<()> {
+        let library = TestLibrary::new(
+            "search",
+            &[("Apfelbaum.png", 1), ("Apfel.png", 2), ("Bratapfel.png", 3), ("Apfelsaft trinken.png", 4), ("Haus.png", 5), ("Bäume.png", 6)],
+        )?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Obst"}))?;
+        let mut names = |query: &str| -> Result<Vec<Value>> {
+            let hits = s.execute("signtext.search", &json!({"query": query, "library": library.0}))?;
+            Ok(hits.as_array().into_iter().flatten().map(|hit| hit["name"].clone()).collect())
+        };
+        // The word itself first, then what begins with it; only the best three.
+        assert_eq!(names("apfel")?, ["Apfel", "Apfelbaum", "Apfelsaft trinken"]);
+        assert_eq!(names("trin")?, ["Apfelsaft trinken"]);
+        assert_eq!(names("baeu")?.first(), Some(&json!("Bäume")));
+        assert!(names("xyz")?.is_empty() && names(" ")?.is_empty());
+        s.execute("signtext.replaceSign", &json!({"start": 0, "end": 4, "library": library.0, "key": "Apfelbaum.png"}))?;
+        assert_eq!(shown(&s)?, [word("Obst", "Apfelbaum.png")]);
+        assert!(s.execute("signtext.replaceSign", &json!({"start": 0, "end": 4, "library": library.0, "key": "../fremd.png"})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_hidden_sign_stays_hidden_until_it_is_shown_again() -> Result<()> {
+        let library = TestLibrary::new("hidden", &[("Apfel1.png", 1), ("Apfel2.png", 2)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        s.execute("signtext.replaceSign", &json!({"start": 0, "end": 5, "library": library.0, "key": "Apfel2.png"}))?;
+        s.execute(HIDE, &json!({"start": 0, "end": 5}))?;
+        s.execute(SET, &json!({"text": "Ein Apfel", "library": library.0}))?;
+        assert_eq!(shown(&s)?, [("Apfel".to_owned(), None)]);
+        s.execute(HIDE, &json!({"start": 4, "end": 9, "hidden": false}))?;
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel2.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn sign_text_becomes_a_plain_text_box_with_its_formatting() -> Result<()> {
+        let mut s = Session::with_new();
+        let made = s.execute(CREATE, &json!({"text": "Apfel\nBrot"}))?;
+        s.execute("format.size", &json!({"size": 30}))?;
+        s.execute(TO_TEXT, &json!({}))?;
+        let id = id_param(&made, "id", CREATE)?.ok_or_else(|| bad(CREATE, "no id"))?;
+        let shape = s.doc()?.shape(id).ok_or_else(|| bad(CREATE, "no shape"))?;
+        assert!(shape.sign_text.is_none());
+        let body = shape.text.as_ref().ok_or_else(|| bad(CREATE, "no text"))?;
+        assert_eq!(body.text(), "Apfel\nBrot");
+        assert!(body.paragraphs.iter().flat_map(|p| &p.runs).all(|r| r.props.size == Some(30.0)));
+        s.execute("edit.undo", &json!({}))?;
+        assert_eq!(sign(&s)?.text, "Apfel\nBrot");
+        Ok(())
+    }
+
+    #[test]
+    fn find_and_replace_reaches_sign_text_and_keeps_other_pictures() -> Result<()> {
+        let library = TestLibrary::new("replace", &[("Apfel.png", 1)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Tee Apfel Tee Apfel Tee"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        s.execute("text.replace", &json!({"text": "Tee", "with": "Milch", "all": true}))?;
+        assert_eq!(sign(&s)?.text, "Milch Apfel Milch Apfel Milch");
+        assert_eq!(shown(&s)?, [word("Apfel", "Apfel.png"), word("Apfel", "Apfel.png")]);
+        Ok(())
+    }
 
     #[test]
     fn sign_formatting_and_picture_controls_keep_text_and_images_together() -> Result<()> {
@@ -568,15 +974,7 @@ mod tests {
 
     #[test]
     fn converts_a_formatted_slide_text_box_using_local_sign_images() -> Result<()> {
-        let directory = std::env::temp_dir().join(format!("educraft-sign-library-{}", std::process::id()));
-        std::fs::create_dir(&directory).map_err(|e| bad(CONVERT, e.to_string()))?;
-        struct TestLibrary(std::path::PathBuf);
-        impl Drop for TestLibrary {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let library = TestLibrary(directory);
+        let library = TestLibrary::new("convert", &[])?;
         let png = deckcraft_render::Image { width: 4, height: 4, pixels: [190, 18, 88, 255].repeat(16) }.to_png();
         std::fs::write(library.0.join("Apfel.png"), png).map_err(|e| bad(CONVERT, e.to_string()))?;
         let variant = deckcraft_render::Image { width: 9, height: 4, pixels: [25, 30, 45, 255].repeat(36) }.to_png();

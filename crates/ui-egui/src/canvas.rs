@@ -131,6 +131,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
             context_menu::show(app, ui, &response, ask);
         }
         if !app.anim_preview_active() {
+            sign_tools::show_missing(app, ui, &space);
             sign_tools::show(app, ui, &space);
         }
         let bars = CanvasScrollbars::new(Word::plain("Canvas scroll bars"), Bind::given(view), document)

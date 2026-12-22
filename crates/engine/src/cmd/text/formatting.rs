@@ -168,7 +168,7 @@ fn master_levels(st: &DocState, t: &TextSel, range: (Pos, Pos)) -> Vec<(u8, RunP
 /// (without its trailing space). Empty when the caret is at a word boundary. Insert Hyperlink
 /// edits this same span, so the dialog reads it too.
 pub fn format_range(st: &DocState, t: &TextSel) -> (Pos, Pos) {
-    let body = body_of(st, t).cloned().unwrap_or_default();
+    let body = body_of(st, t).map(std::borrow::Cow::into_owned).unwrap_or_default();
     let (mut a, mut b) = t.ordered();
     if a == b {
         let (wa, wb) = ed::word_at(&body, a);

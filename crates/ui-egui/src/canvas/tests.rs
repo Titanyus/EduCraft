@@ -266,6 +266,104 @@ fn sign_live_input_updates_images_without_moving_controls() {
 }
 
 #[test]
+fn keys_in_the_sign_tools_stay_in_their_field() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(5);
+    let zoom = h.state().canvas_view.zoom;
+    let shapes = h.state().session.active().unwrap().shapes().len();
+    let fields = [(Role::MultilineTextInput, "Direkteingabe"), (Role::SpinButton, "Schriftgröße")];
+    for (role, label) in fields {
+        h.get_by_role_and_label(role, label).click();
+        h.run_steps(2);
+        for key in [egui::Key::End, egui::Key::Backspace, egui::Key::Home, egui::Key::Delete] {
+            h.key_press(key);
+            h.run_steps(2);
+        }
+        h.key_press(egui::Key::F);
+        h.event(Event::Text("f".into()));
+        h.run_steps(3);
+        let st = h.state().session.active().unwrap();
+        assert_eq!(st.shapes().len(), shapes, "{label}");
+        assert!((h.state().canvas_view.zoom - zoom).abs() < 1e-9, "{label}");
+    }
+    let st = h.state().session.active().unwrap();
+    assert_eq!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().text, "fro");
+}
+
+#[test]
+fn double_clicking_sign_text_types_on_the_slide_and_adds_pictures() {
+    let path = std::env::temp_dir().join(format!("educraft-inline-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut s = Session::with_new();
+    let id = s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let p = h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Brot, keine Gebärde gefunden").rect().center();
+    click(&mut h, p);
+    click(&mut h, p);
+    // Let the clock run on after the clicks set it.
+    h.input_mut().time = None;
+    h.run_steps(3);
+    assert!(h.query_by_label("Für dieses Wort wurde keine weitere Gebärde gefunden.").is_none());
+    h.key_press(egui::Key::End);
+    h.run_steps(2);
+    h.event(Event::Text(" Apfel".into()));
+    h.run_steps(25);
+    std::fs::remove_dir_all(path).unwrap();
+    let st = h.state().session.active().unwrap();
+    assert!(st.selection.text.is_some(), "the lookup must not end typing");
+    let sign = st.shapes().iter().find(|sh| json!(sh.id) == id).unwrap().sign_text.as_ref().unwrap();
+    assert_eq!(sign.text, "Brot Apfel");
+    assert_eq!(sign.annotations.iter().map(|a| &sign.text[a.start..a.end]).collect::<Vec<_>>(), ["Apfel"]);
+}
+
+#[test]
+fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
+    let path = std::env::temp_dir().join(format!("educraft-search-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    for (name, shade) in [("Brot", 10), ("Apfel", 80), ("Apfelbaum", 120)] {
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [shade, 140, 20, 255].repeat(16) }.to_png();
+        std::fs::write(path.join(format!("{name}.png")), png).unwrap();
+    }
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    s.execute("signtext.set", &json!({"library": path})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Brot").click();
+    h.run_steps(3);
+    let first = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().annotations[0].clone()
+    };
+    for (label, hidden) in [("Gebärde ausblenden", true), ("Gebärde einblenden", false)] {
+        h.get_by_role_and_label(Role::Button, label).click();
+        h.run_steps(3);
+        assert_eq!(first(&h).hidden, hidden);
+    }
+    h.get_by_label("Gebärden suchen").click();
+    h.run_steps(2);
+    for letter in ["a", "p", "f"] {
+        h.event(Event::Text(letter.into()));
+        h.run_steps(2);
+    }
+    h.run_steps(12);
+    h.get_by_label("Beste Treffer");
+    h.get_by_role_and_label(Role::Button, "Apfel");
+    h.get_by_role_and_label(Role::Button, "Apfelbaum").click();
+    h.run_steps(3);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(first(&h).pictures[0].sign_id, "Apfelbaum.png");
+    assert!(h.query_by_label("Beste Treffer").is_none());
+}
+
+#[test]
 fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut s = Session::with_new();
     s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();

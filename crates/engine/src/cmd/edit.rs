@@ -80,7 +80,7 @@ fn copy_inner(s: &mut Session, p: &Value) -> Result<String> {
     // Text selection.
     if let Some(t) = &st.selection.text {
         if t.is_range() {
-            let body = super::text::body_of(st, t).cloned().unwrap_or_default();
+            let body = super::text::body_of(st, t).map(std::borrow::Cow::into_owned).unwrap_or_default();
             let (a, b) = t.ordered();
             let plain = deckcraft_model::edit::text_range(&body, a, b);
             let sliced = deckcraft_model::edit::slice(&body, a, b);

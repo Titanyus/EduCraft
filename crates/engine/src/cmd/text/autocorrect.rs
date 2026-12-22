@@ -1,4 +1,4 @@
-use super::{Arc, Result, Session, TextSel, Value, bad, body_mut, body_of, ed, edit_text, json, str_param};
+use super::{Arc, Result, Session, TextSel, Value, bad, body_of, ed, edit_text, json, str_param, with_body};
 
 /// Built-in AutoCorrect replacements (common slips and symbols).
 pub const AUTOCORRECT: &[(&str, &str)] = &[
@@ -153,7 +153,8 @@ pub(super) fn autocorrect(s: &mut Session, typing: bool) -> Result<()> {
     if end == 0 || !line.get(end - 1).is_some_and(|c| c.is_whitespace() || ".,;:!?".contains(*c)) {
         return Ok(());
     }
-    if typing && s.prefs.ac_lists {
+    // Sign text has no lists: its typed "1." stays text.
+    if typing && s.prefs.ac_lists && st.shape(t.shape).is_none_or(|sh| sh.sign_text.is_none()) {
         // A lead such as `i.` or `a.` is kept as typed, so the space after it starts its list.
         let lead: String = line.get(..end).map(|l| l.iter().collect()).unwrap_or_default();
         if auto_list_style(&lead).is_some() || start_auto_list(s, &t, &line, end)? {
@@ -198,10 +199,10 @@ pub(super) fn autocorrect(s: &mut Session, typing: bool) -> Result<()> {
     st.autocorrected = Some((st.doc.clone(), st.selection.clone()));
     let mut d = (*st.doc).clone();
     let sel = st.selection.clone();
-    if let Some(b) = body_mut(&mut d, &sel, &t) {
+    with_body(&mut d, &sel, &mut t.clone(), |b, t| {
         ed::delete(b, (t.caret.0, start), (t.caret.0, word_end));
         ed::insert(b, (t.caret.0, start), &rep, None);
-    }
+    })?;
     st.doc = Arc::new(d);
     let c = (t.caret.0, (end as isize + delta).max(0) as usize);
     if let Some(tt) = st.selection.text.as_mut() {
@@ -256,7 +257,7 @@ fn start_auto_list(s: &mut Session, t: &TextSel, line: &[char], end: usize) -> R
     let Some((id, params)) = auto_list_style(&lead) else { return Ok(false) };
     let typed: String = line.get(..end).map(|l| l.iter().collect()).unwrap_or_default();
     let para = t.caret.0;
-    let props = body_of(s.doc()?, t).and_then(|b| b.paragraphs.get(para)).map(|p| p.props.clone()).unwrap_or_default();
+    let props = body_of(s.doc()?, t).and_then(|b| b.paragraphs.get(para).map(|p| p.props.clone())).unwrap_or_default();
     edit_text(s, |body, tt| {
         ed::delete(body, (para, 0), (para, end));
         tt.anchor = (para, 0);
@@ -313,15 +314,13 @@ fn is_ordinal(word: &str) -> bool {
 fn superscript_suffix(s: &mut Session, t: &crate::TextSel, end: usize) -> Result<()> {
     let (a, b) = ((t.caret.0, end.saturating_sub(2)), (t.caret.0, end));
     let st = s.doc_mut()?;
-    if body_of(st, t).is_none_or(|body| ed::props_at(body, b).baseline.unwrap_or(0.0) > 0.0) {
+    if body_of(st, t).is_none_or(|body| ed::props_at(&body, b).baseline.unwrap_or(0.0) > 0.0) {
         return Ok(());
     }
     st.autocorrected = Some((st.doc.clone(), st.selection.clone()));
     let mut d = (*st.doc).clone();
     let sel = st.selection.clone();
-    if let Some(body) = body_mut(&mut d, &sel, t) {
-        ed::format(body, a, b, &|r| r.baseline = Some(0.3));
-    }
+    with_body(&mut d, &sel, &mut t.clone(), |body, _| ed::format(body, a, b, &|r| r.baseline = Some(0.3)))?;
     st.doc = Arc::new(d);
     st.revision += 1;
     Ok(())

@@ -39,6 +39,11 @@ struct Node<'a> {
     candidates: Vec<&'a str>,
 }
 
+/// Whether a phrase may go on across `c`: a space, or the hyphen of `E-Mail`.
+fn joins_words(c: char) -> bool {
+    matches!(c, '-' | '\u{2010}' | '\u{2011}') || (c.is_whitespace() && !matches!(c, '\n' | '\r'))
+}
+
 pub(super) fn is_term(term: &str) -> bool {
     !term.trim().is_empty() && term.split_whitespace().all(|word| word.unicode_words().next() == Some(word))
 }
@@ -88,7 +93,7 @@ fn resolve(_: &mut Session, params: &Value) -> Result<Value> {
 
 pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Value>) -> Result<Vec<Span<'a>>> {
     let nodes = dictionary_nodes(dictionary)?;
-    let words: Vec<_> = text.unicode_word_indices().map(|(start, word)| (start, start + word.len(), word.to_lowercase())).collect();
+    let words: Vec<_> = text.unicode_word_indices().map(|(start, word)| (start, start + word.len(), super::sign_library::normalized(word))).collect();
     let mut spans = Vec::new();
     let mut first = 0;
     while let Some(&(start, _, _)) = words.get(first) {
@@ -96,7 +101,7 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
         let mut end_word = first;
         let mut candidates: &[&str] = &[];
         for (index, (word_start, _, key)) in words.iter().enumerate().skip(first) {
-            if index > first && !text[words[index - 1].1..*word_start].chars().all(|c| c.is_whitespace() && !matches!(c, '\n' | '\r')) {
+            if index > first && !text[words[index - 1].1..*word_start].chars().all(joins_words) {
                 break;
             }
             let Some(&next) = node.next.get(key) else { break };
@@ -109,10 +114,10 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
         spans.push(Span { start, end: words[end_word].1, status: Status::Missing, candidates: candidates.to_vec() });
         first = end_word + 1;
     }
-    let missing = spans.iter().filter(|span| span.candidates.is_empty()).map(|span| text[span.start..span.end].to_lowercase());
+    let missing = spans.iter().filter(|span| span.candidates.is_empty()).map(|span| super::sign_library::normalized(&text[span.start..span.end]));
     let analyses = super::german::lemmas(missing);
     for span in spans.iter_mut().filter(|span| span.candidates.is_empty()) {
-        let surface = text[span.start..span.end].to_lowercase();
+        let surface = super::sign_library::normalized(&text[span.start..span.end]);
         let Some(forms) = analyses.get(&surface) else { continue };
         let ids: BTreeSet<_> =
             forms.iter().filter_map(|form| nodes[0].next.get(form)).flat_map(|&node| nodes[node].candidates.iter().copied()).collect();

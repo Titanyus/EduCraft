@@ -20,11 +20,9 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
         None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.edit", "select a shape with text"))?,
     };
     let sh = shape_of(s, id)?;
-    if sh.sign_text.is_some() {
-        return Err(bad("text.edit", "Wähle „Gebärdentext bearbeiten“, um dieses Objekt zu ändern."));
-    }
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let body = match (&sh.kind, cell) {
+        (ShapeKind::Shape, None) if let Some(sign) = &sh.sign_text => crate::cmd::sign_body::to_body(sign),
         (ShapeKind::Table(t), Some((r, c))) => t.cell(r, c).map(|x| x.text.clone()).ok_or_else(|| bad("text.edit", "no such cell"))?,
         (ShapeKind::Table(_), None) => return Err(bad("text.edit", "say which `cell` of the table")),
         (ShapeKind::Shape | ShapeKind::Connector { .. }, _) => sh.text.clone().unwrap_or_default(),
@@ -32,7 +30,7 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let at = pos_param(p, "at").unwrap_or_else(|| ed::end(&body));
     // A shape without a text body gets one on first edit.
-    if sh.text.is_none() && cell.is_none() {
+    if sh.text.is_none() && sh.sign_text.is_none() && cell.is_none() {
         s.edit(|doc, sel| {
             if let Some(list) = crate::shapes_mut(doc, sel)
                 && let Some(x) = deckcraft_model::find_shape_mut(list, id)
@@ -80,7 +78,7 @@ pub(crate) fn insert_text(s: &mut Session, text: &str, props: Option<RunProps>) 
         let st = s.doc()?;
         match &st.selection.text {
             Some(t) => {
-                let body = body_of(st, t).cloned().unwrap_or_default();
+                let body = body_of(st, t).map(std::borrow::Cow::into_owned).unwrap_or_default();
                 typed(s, &body, t.ordered().0, text)
             }
             None => text.to_string(),

@@ -14,6 +14,64 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
     )
 }
 
+/// The bytes of the file at `path`, refused with `too_large` when there are more than `limit`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_file_limited(path: &str, limit: u64, too_large: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let within = |len: u64| if len > limit { Err(too_large.to_owned()) } else { Ok(()) };
+    read_file_with(
+        path,
+        |path| {
+            let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+            within(metadata.len())?;
+            Ok((metadata.is_file(), metadata.len()))
+        },
+        |path| {
+            let mut bytes = Vec::new();
+            std::fs::File::open(path).and_then(|file| file.take(limit + 1).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+            within(bytes.len() as u64)?;
+            Ok(bytes)
+        },
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn read_file_limited(path: &str, _limit: u64, _too_large: &str) -> Result<Vec<u8>, String> {
+    read_file(path)
+}
+
+/// What a folder entry is, without following a link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    File,
+    Folder,
+    Other,
+}
+
+/// The entries of `folder`, inside the automation read root when there is one.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_folder(folder: &std::path::Path) -> Result<impl Iterator<Item = Result<(std::path::PathBuf, EntryKind), String>>, String> {
+    crate::file_access::check_read(folder.to_str().ok_or("the path must be Unicode")?)?;
+    let entries = std::fs::read_dir(folder).map_err(|error| error.to_string())?;
+    Ok(entries.map(|entry| {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        let kind = if kind.is_file() {
+            EntryKind::File
+        } else if kind.is_dir() {
+            EntryKind::Folder
+        } else {
+            EntryKind::Other
+        };
+        Ok((entry.path(), kind))
+    }))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn read_folder(folder: &std::path::Path) -> Result<impl Iterator<Item = Result<(std::path::PathBuf, EntryKind), String>>, String> {
+    Err::<std::iter::Empty<_>, _>(format!("{}: folders are not available in the browser", folder.display()))
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
     Err(format!("{path}: files are opened through the browser on the web"))

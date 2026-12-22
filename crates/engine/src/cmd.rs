@@ -25,6 +25,7 @@ pub mod review;
 mod richclip;
 pub mod selection;
 pub mod shape;
+mod sign_body;
 mod sign_library;
 pub(crate) mod sign_text;
 mod signs;

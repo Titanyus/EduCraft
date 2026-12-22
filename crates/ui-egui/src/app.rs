@@ -401,6 +401,11 @@ impl SlideApp {
                 crate::Brightness::Light => craft::theme::ModeChoice::Light,
                 crate::Brightness::Dark => craft::theme::ModeChoice::Dark,
             };
+            // egui's own widgets follow the app's appearance, not the system's.
+            let theme = if root.mode == craft::theme::ModeChoice::Dark { egui::Theme::Dark } else { egui::Theme::Light };
+            if ctx.theme() != theme {
+                ctx.set_theme(theme);
+            }
             root.values.set(craft::ui::primitives::FlagMark::Wave);
             root.values.set(super::state::editor_zoom_scheme(ctx.pixels_per_point()));
             let mut input = FrameInput::new(root).commands(commands);

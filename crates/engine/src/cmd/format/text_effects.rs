@@ -61,7 +61,7 @@ pub(super) fn case(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     if let Some(t) = st.selection.text.clone() {
         let (mut a, mut b) = t.ordered();
-        let body = crate::cmd::text::body_of(st, &t).cloned().unwrap_or_default();
+        let body = crate::cmd::text::body_of(st, &t).map(std::borrow::Cow::into_owned).unwrap_or_default();
         let collapsed = a == b;
         if collapsed {
             // Shift+F3 with a bare caret changes the word it is in and puts the caret at its start.

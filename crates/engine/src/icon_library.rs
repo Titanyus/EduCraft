@@ -91,21 +91,15 @@ pub fn is_package(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn packages_in(folder: &Path) -> Result<Vec<String>, String> {
-    let path = folder.to_str().ok_or("Der Bibliothekspfad muss Unicode unterstützen.")?;
-    crate::file_access::check_read(path)?;
-    let entries = std::fs::read_dir(folder).map_err(|error| error.to_string())?;
     let mut paths = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let path = entry.path();
+    for entry in crate::io::read_folder(folder)? {
+        let (path, kind) = entry?;
         if is_package(&path)
-            && entry.file_type().is_ok_and(|entry| entry.is_file())
+            && kind == crate::io::EntryKind::File
             && let Some(path) = path.to_str()
+            && let Some(key) = crate::io::same_file_key(path).to_str()
         {
-            let key = crate::io::same_file_key(path);
-            if let Some(key) = key.to_str() {
-                paths.push(key.to_owned());
-            }
+            paths.push(key.to_owned());
         }
     }
     paths.sort();
@@ -124,21 +118,7 @@ pub fn readable_image(name: &str, bytes: &[u8]) -> bool {
 impl Package {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(path: &str) -> Result<Self, String> {
-        let bytes = crate::io::read_file_with(
-            path,
-            |path| {
-                let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
-                if metadata.len() > MAX_PACKAGE_BYTES {
-                    return Err("Das WCAP-Paket ist größer als 128 MiB.".into());
-                }
-                Ok((metadata.is_file(), metadata.len()))
-            },
-            |path| {
-                let mut bytes = Vec::new();
-                std::fs::File::open(path).and_then(|f| f.take(MAX_PACKAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
-                Ok(bytes)
-            },
-        )?;
+        let bytes = crate::io::read_file_limited(path, MAX_PACKAGE_BYTES, "Das WCAP-Paket ist größer als 128 MiB.")?;
         Self::open(bytes)
     }
 
@@ -240,21 +220,7 @@ impl Package {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_image(path: &str) -> Result<Vec<u8>, String> {
-    crate::io::read_file_with(
-        path,
-        |path| {
-            let m = std::fs::metadata(path).map_err(|e| e.to_string())?;
-            if m.len() > MAX_IMAGE_BYTES {
-                return Err("Das Bild ist zu groß für den Import.".into());
-            }
-            Ok((m.is_file(), m.len()))
-        },
-        |path| {
-            let mut bytes = Vec::new();
-            std::fs::File::open(path).and_then(|f| f.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
-            if bytes.len() as u64 > MAX_IMAGE_BYTES { Err("Das Bild ist zu groß für den Import.".into()) } else { Ok(bytes) }
-        },
-    )
+    crate::io::read_file_limited(path, MAX_IMAGE_BYTES, "Das Bild ist zu groß für den Import.")
 }
 
 #[cfg(target_arch = "wasm32")]

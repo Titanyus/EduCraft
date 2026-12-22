@@ -1,5 +1,6 @@
 //! In-place text editing: entering/leaving text, typing, deleting, caret movement and selection.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use deckcraft_geom::{Affine, Point, Rect};
@@ -153,8 +154,8 @@ pub(crate) fn replace_text_range(
     if range.start > range.end {
         return Err(invalid());
     }
-    let from = flat_pos(body, range.start).ok_or_else(invalid)?;
-    let to = flat_pos(body, range.end).ok_or_else(invalid)?;
+    let from = flat_pos(&body, range.start).ok_or_else(invalid)?;
+    let to = flat_pos(&body, range.end).ok_or_else(invalid)?;
     let old_text = (kind == TextReplaceKind::Typed).then(|| body.text());
     let composing = st.composition.is_some();
     if range.is_empty() && text.is_empty() && !composing {
@@ -198,10 +199,10 @@ pub(crate) fn replace_text_range(
     let st = s.doc()?;
     let selection = st.selection.text.clone().ok_or_else(|| bad("text.replaceRange", NO_TEXT_POINT))?;
     let body = body_of(st, &selection).ok_or_else(|| bad("text.replaceRange", "the text being edited is gone"))?;
-    let caret = flat_offset(body, selection.caret).ok_or_else(invalid)?;
+    let caret = flat_offset(&body, selection.caret).ok_or_else(invalid)?;
     let inserted = if kind == TextReplaceKind::Composing && !text.is_empty() {
         let c = st.composition.as_ref().ok_or_else(|| bad("text.replaceRange", "the composition was refused"))?;
-        let start = flat_offset(body, c.start).ok_or_else(invalid)?;
+        let start = flat_offset(&body, c.start).ok_or_else(invalid)?;
         start..start + c.len
     } else if kind == TextReplaceKind::Deleted {
         range.start..range.start
@@ -255,16 +256,19 @@ fn exit(s: &mut Session, p: &Value) -> Result<Value> {
     editing::exit(s, p)
 }
 
-/// The text body a text selection edits.
-pub fn body_of<'a>(st: &'a DocState, t: &TextSel) -> Option<&'a TextBody> {
+/// The text body a text selection edits. Sign text keeps its own model, so its body is derived.
+pub fn body_of<'a>(st: &'a DocState, t: &TextSel) -> Option<Cow<'a, TextBody>> {
     if t.notes {
-        return st.current_slide().map(|s| &s.notes);
+        return st.current_slide().map(|s| Cow::Borrowed(&s.notes));
     }
     let sh = st.shape(t.shape)?;
-    if let (Some((r, c)), ShapeKind::Table(tb)) = (t.cell, &sh.kind) {
-        return tb.cell(r, c).map(|x| &x.text);
+    if let Some(sign) = &sh.sign_text {
+        return Some(Cow::Owned(super::sign_body::to_body(sign)));
     }
-    sh.text.as_ref()
+    if let (Some((r, c)), ShapeKind::Table(tb)) = (t.cell, &sh.kind) {
+        return tb.cell(r, c).map(|x| Cow::Borrowed(&x.text));
+    }
+    sh.text.as_ref().map(Cow::Borrowed)
 }
 
 fn body_mut<'a>(doc: &'a mut Presentation, sel: &Selection, t: &TextSel) -> Option<&'a mut TextBody> {
@@ -282,23 +286,47 @@ fn body_mut<'a>(doc: &'a mut Presentation, sel: &Selection, t: &TextSel) -> Opti
     Some(sh.text.get_or_insert_with(TextBody::default))
 }
 
+/// Run `f` on the text body `t` points into and store what it leaves. For sign text that is the
+/// derived body, written back with its pictures kept on the unchanged words.
+fn with_body<T>(doc: &mut Presentation, sel: &Selection, t: &mut TextSel, f: impl FnOnce(&mut TextBody, &mut TextSel) -> T) -> Result<T> {
+    let sign = if t.notes {
+        None
+    } else {
+        super::current_shapes(doc, sel).and_then(|list| deckcraft_model::find_shape(list, t.shape)).and_then(|sh| sh.sign_text.clone())
+    };
+    let gone = || bad("text", "the text being edited is gone");
+    let Some(sign) = sign else { return Ok(f(body_mut(doc, sel, t).ok_or_else(gone)?, t)) };
+    let mut body = super::sign_body::to_body(&sign);
+    let r = f(&mut body, t);
+    let sign = super::sign_body::from_body(sign, &body)?;
+    // A line break becomes a line of its own here, so positions behind it move to that line.
+    let lines = super::sign_body::to_body(&sign);
+    for pos in [Some(&mut t.anchor), Some(&mut t.caret), t.line_end.as_mut()].into_iter().flatten() {
+        *pos = flat_offset(&body, *pos).and_then(|offset| flat_pos(&lines, offset)).unwrap_or_else(|| ed::end(&lines));
+    }
+    super::sign_text::store(doc, sel, t.shape, sign)?;
+    Ok(r)
+}
+
 /// Edit the active text body and selection; refits auto-sizing text boxes afterwards.
 pub(crate) fn edit_text<T>(s: &mut Session, f: impl FnOnce(&mut TextBody, &mut TextSel) -> T) -> Result<T> {
     let t0 = s.doc()?.selection.text.clone().ok_or_else(|| bad("text", NO_TEXT_POINT))?;
     // Materialise an inherited placeholder box before editing (so autofit can change it).
     let r = s.edit(|doc, sel| {
         let mut t = t0.clone();
-        let body = body_mut(doc, sel, &t).ok_or_else(|| bad("text", "the text being edited is gone"))?;
-        let r = f(body, &mut t);
-        // The saved shrink-on-overflow scale was for the old text: fit the new text afresh. A
-        // body whose file carried no `fontScale` keeps none (100 %) here; `fit_shrink_scale`
-        // below fills in the computed scale when the new text overflows (#724).
-        if let Some(AutoFit::Shrink { font_scale, line_reduction }) = &mut body.body.autofit {
-            if font_scale.is_some() {
-                *font_scale = Some(1.0);
+        let r = with_body(doc, sel, &mut t, |body, t| {
+            let r = f(body, t);
+            // The saved shrink-on-overflow scale was for the old text: fit the new text afresh. A
+            // body whose file carried no `fontScale` keeps none (100 %) here; `fit_shrink_scale`
+            // below fills in the computed scale when the new text overflows (#724).
+            if let Some(AutoFit::Shrink { font_scale, line_reduction }) = &mut body.body.autofit {
+                if font_scale.is_some() {
+                    *font_scale = Some(1.0);
+                }
+                *line_reduction = 0.0;
             }
-            *line_reduction = 0.0;
-        }
+            r
+        })?;
         sel.text = Some(t);
         Ok(r)
     })?;

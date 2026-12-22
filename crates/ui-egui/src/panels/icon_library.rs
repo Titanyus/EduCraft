@@ -2,6 +2,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use craft::host::{PickId, PickRequest, Picked};
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::text::TextField;
 use deckcraft_engine::icon_library::{self, Icon, Package, Variant};
 use egui::{ComboBox, ScrollArea, TextureHandle, Ui, Vec2};
 use serde_json::json;
@@ -277,8 +279,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         ui.label(tl!("Importiere ein Icon-Paket oder füge eigene Bilder hinzu."));
         return;
     }
-    let search = ui.label(tl!("Icons suchen"));
-    ui.add(egui::TextEdit::singleline(&mut library.query).desired_width(f32::INFINITY)).labelled_by(search.id);
+    TextField::search(tl!("Icons suchen"), Bind::bound(&mut library.query)).placeholder(tl!("Icons suchen")).sizing(Sizing::FillWidth).show(ui);
     ui.horizontal_wrapped(|ui| {
         ComboBox::from_label(tl!("Bibliothek"))
             .selected_text(library.selected_source.as_deref().map(file_name).unwrap_or_else(|| tl!("Alle Bibliotheken").into()))
