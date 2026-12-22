@@ -48,3 +48,7 @@ Eingabe: „Peter kaufte 5 Äpfel.“ Das Dokument speichert den Originalsatz. D
 ## Offene UI-Fragen
 
 Das unveränderte DeckCraft starten und testen: Auswahllogik, Texteditiermodus, Kontext-Registerkarten, bestehende Overlays und Gesten. Erst danach Position, Umfang, Trigger und konkrete grafische Gestaltung der Zusatzwerkzeuge verbindlich festlegen. Prototypen durch Lehrkräfte prüfen lassen. Keine vollständige Neugestaltung der vorhandenen Oberfläche.
+
+## Optionaler KI-Bedienweg (2026-12-22)
+
+Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen lassen und anschließend wie gewohnt bearbeiten. Die KI ist eine zusätzliche Bedienmöglichkeit, keine Voraussetzung für die normale Nutzung. Vorschau, Korrektur und Kontrolle durch die Lehrkraft bleiben zentral. Siehe [AI.md](AI.md).

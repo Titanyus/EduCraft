@@ -26,3 +26,7 @@ Vor Änderungen die bestehende [AGENTS.md](../../AGENTS.md), die relevante Codek
 Die Dokumentation enthält keine privaten Bilddateien, Originalmakros, Namenlisten, Screenshots oder personenbezogenen Angaben. Die separate Medienbibliothek bleibt privat und ist nicht Bestandteil des öffentlichen EduCraft-Repositories. Keine Schul-, Schüler- oder Unterrichtsdaten in öffentliche Testdaten übernehmen.
 
 Diese Spezifikation beschreibt den Entwicklungsstand vor dem ersten Build-Test. Die Funktionen sind nicht als bereits implementiert zu verstehen. Bei späteren Änderungen Entscheidungen, Codekarte, Tests und Status hier fortschreiben.
+
+## KI als zusätzlicher Bedienweg (festgelegt, 2026-12-22)
+
+EduCraft soll optional eine KI anbinden, die mit den tatsächlichen Anwendungswerkzeugen einschließlich Gebärdenfunktionen editierbare Arbeitsblätter erstellt. Siehe [AI.md](AI.md). Die manuelle Offline-Nutzung bleibt unabhängig davon möglich.

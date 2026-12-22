@@ -72,3 +72,7 @@ Die native Speicherung soll vorhandenen ZIP/JSON/Media-Mechanismus nutzen. Versi
 Upstream-Code und Funktionen erhalten; Erweiterungen in klar begrenzten Dateien/Modulen. Upstream-Updates gezielt und nach Tests übernehmen, nicht unkontrolliert. Bestehende AGENTS.md unverändert lassen; diese Dokumentation als ergänzende Arbeitsgrundlage lesen. Kleine Arbeitspakete, gezielte Dateisuche, Tests, nachvollziehbare Commits. Quellcode und technische Bezeichner vorzugsweise Englisch, Projektplanung Deutsch. Benutzertexte in vorhandene Lokalisierung integrieren.
 
 Keine privaten Bilder, Makros oder Listen in das öffentliche Repository kopieren. Für Tests synthetische oder nachweislich freigegebene Bilder und Textbeispiele verwenden. Separate Bibliothek nur für lokale Integrationstests anbinden.
+
+## 7. KI-fähige Befehlsarchitektur (2026-12-22)
+
+Alle wesentlichen EduCraft-Funktionen einschließlich Gebärdentext, Bibliothek und Aufgabenbausteinen sollen über strukturierte, validierte Befehle programmatisch nutzbar sein. UI und KI verwenden dieselbe Engine und dieselben fachlichen Regeln. Vorhandene Command-Registry und MCP-Schicht sind Ausgangspunkte; konkrete Tool-Abdeckung, Schemas und Integration sind noch zu prüfen. Keine parallele KI-Layoutengine. Siehe [AI.md](AI.md).

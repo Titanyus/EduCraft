@@ -41,3 +41,7 @@ Natives Dokumentformat (Arbeitsname .educraft; Formatkennung, Migration und Endu
 ## 4. Nicht-Ziele
 
 Keine Neuentwicklung eines allgemeinen Layoutprogramms, kein kommerzielles Produkt als Voraussetzung, keine vollautomatische DGS-Übersetzung, keine Pflicht zur Neuerstellung aller Bilddateien vor dem ersten Nutzwert, keine erzwungene PowerPoint-Rückkonvertierung. Keine öffentliche Veröffentlichung privater Bibliotheksinhalte ohne gesonderte Freigabe.
+
+## 5. KI-gestützte Arbeitsblatterstellung (festgelegt, 2026-12-22)
+
+Eine optionale KI-Anbindung soll vollständige, nativ editierbare Arbeitsblätter aus natürlichsprachlichen Aufträgen erstellen können. Die KI verwendet dieselben Werkzeuge, Gebärdenzuordnungen und Layoutregeln wie die Lehrkraft. Diese programmatische Bedienbarkeit ist von Anfang an als Architekturziel zu berücksichtigen; die konkrete KI-Integration kann später erfolgen. Siehe [AI.md](AI.md).

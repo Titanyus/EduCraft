@@ -55,3 +55,7 @@ Für öffentliche Tests kleine synthetische oder ausdrücklich freigegebene Bild
 ## Zusammenarbeit mit KI/Codex
 
 Vor jeder Aufgabe diese Doku, bestehende AGENTS.md und relevante Quellstellen lesen. Nur den benötigten Teil der Codebase plus Schnittstellen und Tests in den Kontext holen. Keine globale Refaktorierung ohne konkreten Nutzen. Kleine überprüfbare Arbeitspakete: Anforderung → gezielte Analyse → Implementierung → Build/Test → Praxistest → Commit → Doku aktualisieren. Offene Entscheidungen und tatsächlichen Prüfstatus dokumentieren. Keine Schätzung als bereits erreichte Implementierung darstellen.
+
+## Ergänzung: KI-Anbindung (2026-12-22)
+
+Bereits in Phasen 1–4 die programmatische Nutzbarkeit der neuen Funktionen und ihre Befehls-/Tool-Tests berücksichtigen. Nach stabiler Gebärden-Engine und nativer Dokumentbearbeitung einen KI-Prototyp für Arbeitsblätter entwickeln; Vorlagen und Aufgabenbausteine schrittweise anbinden. Abnahme: natürlichsprachlicher Auftrag erzeugt ein editierbares, speicherbares und druckbares Arbeitsblatt mit echten Gebärdentextobjekten; fehlende Zuordnungen sichtbar, manuelle Nachbearbeitung möglich, keine Pflicht zur KI-Nutzung. Anbieterwahl und genaue Reihenfolge der späteren Integration offen. Siehe [AI.md](AI.md).
