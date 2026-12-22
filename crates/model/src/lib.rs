@@ -386,6 +386,14 @@ pub struct SignText {
     /// Width in the object's unscaled coordinate space.
     pub width: f64,
     pub framed: bool,
+    #[serde(default = "sign_scale_default")]
+    pub picture_scale: f64,
+    #[serde(default = "sign_scale_default")]
+    pub word_spacing: f64,
+}
+
+fn sign_scale_default() -> f64 {
+    1.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -94,6 +94,72 @@ fn aliases(root: &Path, terms: &mut BTreeMap<String, Vec<String>>) -> Result<()>
     Ok(())
 }
 
+fn candidate_paths(root: &Path, term: &str, current: Option<&str>) -> Result<Vec<PathBuf>> {
+    checked(root)?;
+    let (mut terms, paths) = index(root)?;
+    aliases(root, &mut terms)?;
+    let key = term.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>().join(" ");
+    let mut stems = vec![key.clone()];
+    if let Some(current) = current.and_then(|path| Path::new(path).file_stem()).and_then(|stem| stem.to_str()) {
+        stems.push(current.to_lowercase());
+    }
+    if let Some(mapped) = terms.get(&key) {
+        stems.extend(
+            mapped
+                .iter()
+                .filter_map(|id| id.parse::<usize>().ok())
+                .filter_map(|id| paths.get(id))
+                .filter_map(|p| p.file_stem().and_then(|s| s.to_str()))
+                .map(str::to_lowercase),
+        );
+    }
+    let mut found = std::collections::BTreeSet::new();
+    for (name, ids) in &terms {
+        if stems.iter().any(|stem| {
+            name.strip_prefix(stem).is_some_and(|suffix| {
+                suffix.is_empty()
+                    || suffix.starts_with(" (")
+                    || suffix.starts_with(" - ")
+                    || suffix.trim().trim_start_matches(['_', '-']).chars().all(|c| c.is_ascii_digit())
+            })
+        }) {
+            found.extend(ids.iter().filter_map(|id| id.parse::<usize>().ok()).filter_map(|id| paths.get(id)).cloned());
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+pub(super) fn alternatives(root: &Path, term: &str, current: Option<&str>) -> Result<Vec<Value>> {
+    let mut results = Vec::new();
+    for path in candidate_paths(root, term, current)?.into_iter().take(16) {
+        let bytes = read(&path, MAX_IMAGE_BYTES)?;
+        let Some(preview) = crate::icon_library::thumbnail(&bytes) else { continue };
+        let mut png = std::io::Cursor::new(Vec::new());
+        if preview.write_to(&mut png, image::ImageFormat::Png).is_ok() {
+            let key = relative(root, &path);
+            results.push(json!({"key": key, "name": path.file_stem().and_then(|s| s.to_str()), "current": current == Some(&key), "preview": super::base64_encode(&png.into_inner())}));
+        }
+    }
+    Ok(results)
+}
+
+pub(super) fn replace_picture(doc: &mut Presentation, root: &Path, term: &str, current: Option<&str>, key: &str) -> Result<SignPicture> {
+    let path = candidate_paths(root, term, current)?
+        .into_iter()
+        .take(16)
+        .find(|path| relative(root, path) == key)
+        .ok_or_else(|| bad(COMMAND, "that picture is not an available alternative"))?;
+    let bytes = read(&path, MAX_IMAGE_BYTES)?;
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or_else(|| bad(COMMAND, "invalid image name"))?;
+    let (w, h) = deckcraft_render::natural_size(&bytes).ok_or_else(|| bad(COMMAND, "cannot read the selected sign image"))?;
+    let media = doc.add_media(name, content_type(name, &bytes), bytes).ok_or_else(|| bad(COMMAND, "cannot embed the sign image"))?;
+    Ok(SignPicture { sign_id: key.into(), media, aspect: w / h })
+}
+
 pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str) -> Result<Vec<Value>> {
     checked(Path::new(root))?;
     let root = fs::canonicalize(root).map_err(|e| bad(COMMAND, format!("cannot open the sign library folder: {e}")))?;

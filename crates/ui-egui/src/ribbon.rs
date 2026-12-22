@@ -103,7 +103,7 @@ fn tab_label(id: &str) -> &str {
     if id == DIAGRAM_TAB_ID { "Diagram Design" } else { id }
 }
 
-const TABS: [&str; 10] = ["Home", "Insert", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View"];
+const TABS: [&str; 11] = ["Home", "Insert", "Gebärden", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View"];
 
 /// A ribbon tab's stable identity, independent of its displayed words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -207,6 +207,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         .show(ui, |row, key| match key {
             TabKey::Tab("Home") => home(app, row),
             TabKey::Tab("Insert") => insert(app, row),
+            TabKey::Tab("Gebärden") => insert::signs(app, row),
             TabKey::Tab("Draw") => draw(app, row),
             TabKey::Tab("Design") => design(app, row),
             TabKey::Tab("Transitions") => transitions(app, row),

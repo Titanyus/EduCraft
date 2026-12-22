@@ -838,6 +838,7 @@ pub(crate) fn web_image_files(
 impl SlideApp {
     /// Takes only answered tickets; a second pass cannot replay an answer consumed by the first.
     pub(crate) fn take_file_answers(&mut self) {
+        self.take_icon_library_answer();
         let tickets: Vec<PickId> = self.pending_files.iter().map(|p| p.ticket).collect();
         for ticket in tickets {
             self.take_file_answer(ticket);

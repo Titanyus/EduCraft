@@ -15,6 +15,7 @@ pub mod file_access;
 pub mod fonts;
 pub mod gif_export;
 pub mod guard;
+pub mod icon_library;
 pub mod icons;
 pub mod inkshape;
 pub mod io;

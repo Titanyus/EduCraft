@@ -272,6 +272,7 @@ pub struct SlideApp {
     pub sorter: sorter::State,
     recent_checked: HashMap<String, bool>,
     pending_files: Vec<PendingFile>,
+    icon_library: panels::icon_library::Library,
     host_start: Option<u64>,
     store: craft::settings::SettingsStore<settings::DeckSettings>,
     intake: Option<craft::platform::open::FileIntake>,

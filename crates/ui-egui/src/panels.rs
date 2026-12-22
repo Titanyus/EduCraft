@@ -21,6 +21,7 @@ mod effect_presets;
 pub mod format_shape;
 mod preset_grid;
 // PLAN: plan error: panels-w13 must supply panels/revisions.rs and revisions(app, ui).
+pub(crate) mod icon_library;
 mod revisions;
 mod smartart;
 mod thesaurus;
@@ -47,6 +48,7 @@ craft::ui::words! {
         smartart: plain = "Text Pane";
         thesaurus: plain = "Thesaurus";
         revisions: plain = "Revisions";
+        icon_library: plain = "Icon Library";
         pane: plain = "Pane";
         slides: plain = "Slides";
         outline: plain = "Outline";
@@ -90,6 +92,7 @@ impl Content<'_, '_> {
                 "smartart" => &words.smartart,
                 "thesaurus" => &words.thesaurus,
                 "revisions" => &words.revisions,
+                "icons" => &words.icon_library,
                 _ => &words.pane,
             },
         }
@@ -163,6 +166,7 @@ impl PaneContent<Pane> for Content<'_, '_> {
                 "smartart" => smartart(&mut app, ui),
                 "thesaurus" => thesaurus(&mut app, ui),
                 "revisions" => revisions(&mut app, ui),
+                "icons" => icon_library::show(&mut app, ui),
                 _ => {}
             },
         }

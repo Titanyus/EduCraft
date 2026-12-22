@@ -90,6 +90,10 @@ pub struct UiState {
     pub language: String,
     /// Local sign image library used by Convert to Sign Text.
     pub sign_library: Option<String>,
+    /// Local WCAP packages and personal image files in the icon library.
+    pub icon_library_sources: Vec<String>,
+    /// Optional override for the directory scanned for WCAP packages.
+    pub icon_library_folder: Option<String>,
 }
 
 impl Default for UiState {
@@ -123,6 +127,8 @@ impl Default for UiState {
             qat: qat::defaults(),
             language: crate::i18n::AUTO.into(),
             sign_library: None,
+            icon_library_sources: Vec::new(),
+            icon_library_folder: None,
         }
     }
 }

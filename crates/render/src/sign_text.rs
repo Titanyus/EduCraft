@@ -2,7 +2,7 @@
 
 use deckcraft_geom::Rect;
 use deckcraft_model::{
-    MediaId, Shape, SignPicture, SignStyle, SignText,
+    MediaId, Shape, SignPicture, SignText,
     resolve::Ctx,
     text::{Align, Run, TextBody},
 };
@@ -10,7 +10,7 @@ use deckcraft_text::{NoFields, Opts, TextLayout};
 
 const PAD: f64 = 10.0;
 const LABEL_HEIGHT: f64 = 20.0;
-const PICTURE_HEIGHT: f64 = 36.0;
+const PICTURE_TO_FONT: f64 = 2.25;
 const PICTURE_GAP: f64 = 4.0;
 const LINE_GAP: f64 = 5.0;
 pub const MAX_TEXT_BYTES: usize = 8_192;
@@ -19,6 +19,8 @@ pub const MAX_PICTURES_PER_ANNOTATION: usize = 8;
 pub struct Layout {
     pub width: f64,
     pub height: f64,
+    /// Word or phrase targets in layout coordinates, with UTF-8 byte ranges.
+    pub words: Vec<(std::ops::Range<usize>, Rect)>,
     pub(crate) labels: Vec<Label>,
     pub(crate) pictures: Vec<(MediaId, Rect)>,
 }
@@ -39,13 +41,15 @@ struct Unit<'a> {
     pictures: &'a [SignPicture],
     picture_height: f64,
     align: Option<Align>,
+    range: std::ops::Range<usize>,
 }
 
-fn picture_width(p: &SignPicture) -> f64 {
-    if p.aspect.is_finite() && p.aspect > 0.0 { p.aspect.min(100_000.0) * PICTURE_HEIGHT } else { PICTURE_HEIGHT }
+fn picture_width(p: &SignPicture, height: f64) -> f64 {
+    if p.aspect.is_finite() && p.aspect > 0.0 { p.aspect.min(100_000.0) * height } else { height }
 }
 
-fn unit<'a>(ctx: &Ctx, text: &str, start: usize, styles: &[SignStyle], pictures: &'a [SignPicture], available: f64) -> Unit<'a> {
+fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a [SignPicture], available: f64) -> Unit<'a> {
+    let styles = &sign.styles;
     let mut body = TextBody::from_text(text);
     body.body.inset_l = Some(0.0);
     body.body.inset_r = Some(0.0);
@@ -79,37 +83,57 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, styles: &[SignStyle], pictures:
     let label = deckcraft_text::layout(ctx, &Shape::default(), &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
     let text_width = label.content_width.max(0.0);
     let gaps = PICTURE_GAP * pictures.len().saturating_sub(1) as f64;
-    let natural = pictures.iter().map(picture_width).sum::<f64>();
+    let font_size = label.runs.iter().map(|run| run.size).fold(0.0, f64::max);
+    let picture_scale = scale_or_default(sign.picture_scale, 0.25);
+    let height = font_size.max(1.0) * PICTURE_TO_FONT * picture_scale;
+    let natural = pictures.iter().map(|picture| picture_width(picture, height)).sum::<f64>();
     let scale = if natural > 0.0 { ((available - gaps).max(1.0) / natural).min(1.0) } else { 0.0 };
     let align = styles.iter().find(|style| style.start <= start && start < style.end).and_then(|style| style.align);
-    Unit { body, label, text_width, width: text_width.max(natural * scale + gaps), pictures, picture_height: PICTURE_HEIGHT * scale, align }
+    Unit {
+        body,
+        label,
+        text_width,
+        width: text_width.max(natural * scale + gaps),
+        pictures,
+        picture_height: height * scale,
+        align,
+        range: start..start + text.len(),
+    }
 }
 
-fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, width: f64) {
+fn scale_or_default(value: f64, min: f64) -> f64 {
+    if value.is_finite() { value.clamp(min, 4.0) } else { 1.0 }
+}
+fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, width: f64, wrapped: bool) {
     let images_height = line.iter().map(|(_, u)| u.picture_height).fold(0.0, f64::max);
     let text_y = *y + images_height + if images_height > 0.0 { PICTURE_GAP } else { 0.0 };
     let baseline = |unit: &Unit| unit.label.lines.first().map_or(0.0, |l| l.baseline);
     let max_baseline = line.iter().map(|(_, unit)| baseline(unit)).fold(0.0, f64::max);
     let slack = line.last().map_or(0.0, |(x, unit)| (width - PAD - x - unit.width).max(0.0));
-    let shift = match line.first().and_then(|(_, unit)| unit.align) {
+    let align = line.first().and_then(|(_, unit)| unit.align);
+    let shift = match align {
         Some(Align::Center) => slack / 2.0,
         Some(Align::Right) => slack,
         _ => 0.0,
     };
+    let extra_gap = if wrapped && align == Some(Align::Justify) && line.len() > 1 { slack / (line.len() - 1) as f64 } else { 0.0 };
     let mut text_height = LABEL_HEIGHT;
-    for (x, unit) in line.drain(..) {
-        let x = x + shift;
-        let scale = unit.picture_height / PICTURE_HEIGHT;
-        let images_width =
-            unit.pictures.iter().map(|p| picture_width(p) * scale).sum::<f64>() + PICTURE_GAP * unit.pictures.len().saturating_sub(1) as f64;
+    for (i, (x, unit)) in line.drain(..).enumerate() {
+        let x = x + shift + i as f64 * extra_gap;
+        let images_width = unit.pictures.iter().map(|p| picture_width(p, unit.picture_height)).sum::<f64>()
+            + PICTURE_GAP * unit.pictures.len().saturating_sub(1) as f64;
         let mut image_x = x + (unit.width - images_width) / 2.0;
         for pic in unit.pictures {
-            let w = picture_width(pic) * scale;
+            let w = picture_width(pic, unit.picture_height);
             out.pictures.push((pic.media, Rect::new(image_x, *y, image_x + w, *y + unit.picture_height)));
             image_x += w + PICTURE_GAP;
         }
         let offset = max_baseline - baseline(&unit);
         text_height = text_height.max(unit.label.content_height + offset);
+        out.words.push((
+            unit.range,
+            Rect::new(x, if unit.pictures.is_empty() { text_y } else { *y }, x + unit.width, text_y + offset + unit.label.content_height),
+        ));
         out.labels.push(Label {
             body: unit.body,
             rect: unit.label.inner,
@@ -124,7 +148,7 @@ fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, w
 
 pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
     let width = if sign.width.is_finite() { sign.width.clamp(60.0, 4000.0) } else { 360.0 };
-    let mut out = Layout { width, height: 0.0, labels: Vec::new(), pictures: Vec::new() };
+    let mut out = Layout { width, height: 0.0, words: Vec::new(), labels: Vec::new(), pictures: Vec::new() };
     let mut line = Vec::new();
     let (mut x, mut y) = (PAD, PAD);
     let mut annotations = sign.annotations.iter().peekable();
@@ -137,13 +161,15 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         let rest = &sign.text[offset..end];
         let Some(ch) = rest.chars().next() else { break };
         if matches!(ch, '\r' | '\n') {
-            finish_line(&mut out, &mut line, &mut y, width);
+            finish_line(&mut out, &mut line, &mut y, width, false);
             x = PAD;
             offset += if rest.starts_with("\r\n") { 2 } else { 1 };
             continue;
         }
         if ch.is_whitespace() {
-            x += if ch == '\t' { 16.0 } else { 4.0 };
+            let font =
+                sign.styles.iter().find(|style| style.start <= offset && offset < style.end).and_then(|style| style.props.size).unwrap_or(16.0);
+            x += font.clamp(1.0, 4000.0) * if ch == '\t' { 1.0 } else { 0.25 } * scale_or_default(sign.word_spacing, 0.0);
             offset += ch.len_utf8();
             continue;
         }
@@ -175,9 +201,9 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
                 }
             }
         }
-        let u = unit(ctx, &rest[..word_len], offset, &sign.styles, pictures, width - 2.0 * PAD);
+        let u = unit(ctx, &rest[..word_len], offset, sign, pictures, width - 2.0 * PAD);
         if !line.is_empty() && x + u.width + PAD > width {
-            finish_line(&mut out, &mut line, &mut y, width);
+            finish_line(&mut out, &mut line, &mut y, width, true);
             x = PAD;
         }
         let next = x + u.width;
@@ -185,7 +211,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         x = next;
         offset += word_len;
     }
-    finish_line(&mut out, &mut line, &mut y, width);
+    finish_line(&mut out, &mut line, &mut y, width, false);
     out.height = y - LINE_GAP + PAD;
     out
 }

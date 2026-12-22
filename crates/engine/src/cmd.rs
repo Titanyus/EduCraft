@@ -10,6 +10,7 @@ pub mod edit;
 pub mod file;
 pub mod find;
 pub mod format;
+mod icons;
 pub mod ideas;
 pub mod insert;
 pub mod inspect;
@@ -190,6 +191,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(review::specs());
         v.extend(inspect::specs());
         v.extend(signs::specs());
+        v.extend(icons::specs());
         v.extend(sign_text::specs());
         v.extend(media::specs());
         v.extend(artistic::specs());
