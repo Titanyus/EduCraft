@@ -58,14 +58,14 @@ pub struct Package {
 }
 
 fn read_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let file = archive.by_name(name).map_err(|e| format!("Cannot read {name}: {e}"))?;
+    let file = archive.by_name(name).map_err(|e| format!("{name} konnte nicht gelesen werden. {e}"))?;
     if file.size() > limit {
-        return Err(format!("{name} exceeds the import limit"));
+        return Err(format!("{name} überschreitet die zulässige Dateigröße."));
     }
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read {name}: {e}"))?;
+    file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("{name} konnte nicht gelesen werden. {e}"))?;
     if bytes.len() as u64 > limit {
-        return Err(format!("{name} exceeds the import limit"));
+        return Err(format!("{name} überschreitet die zulässige Dateigröße."));
     }
     Ok(bytes)
 }
@@ -91,7 +91,7 @@ pub fn is_package(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn packages_in(folder: &Path) -> Result<Vec<String>, String> {
-    let path = folder.to_str().ok_or("The icon library folder must have a Unicode path")?;
+    let path = folder.to_str().ok_or("Der Bibliothekspfad muss Unicode unterstützen.")?;
     crate::file_access::check_read(path)?;
     let entries = std::fs::read_dir(folder).map_err(|error| error.to_string())?;
     let mut paths = Vec::new();
@@ -129,7 +129,7 @@ impl Package {
             |path| {
                 let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
                 if metadata.len() > MAX_PACKAGE_BYTES {
-                    return Err("WCAP exceeds the 128 MiB package limit".into());
+                    return Err("Das WCAP-Paket ist größer als 128 MiB.".into());
                 }
                 Ok((metadata.is_file(), metadata.len()))
             },
@@ -150,28 +150,28 @@ impl Package {
     pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
         let byte_len = bytes.len();
         if byte_len as u64 > MAX_PACKAGE_BYTES {
-            return Err("WCAP exceeds the 128 MiB package limit".into());
+            return Err("Das WCAP-Paket ist größer als 128 MiB.".into());
         }
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Cannot open WCAP archive: {e}"))?;
+        let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Das WCAP-Archiv lässt sich nicht öffnen. {e}"))?;
         if archive.len() > MAX_ENTRIES {
-            return Err("WCAP contains too many entries".into());
+            return Err("Das WCAP-Paket enthält zu viele Einträge.".into());
         }
         let mut names = HashSet::new();
         let mut by_category: BTreeMap<String, BTreeMap<String, Icon>> = BTreeMap::new();
         for i in 0..archive.len() {
             let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
             if file.encrypted() {
-                return Err("Encrypted WCAP entries are unsupported".into());
+                return Err("Verschlüsselte WCAP-Einträge werden nicht unterstützt.".into());
             }
             if file.enclosed_name().is_none() {
-                return Err("WCAP contains an invalid entry path".into());
+                return Err("Das WCAP-Paket enthält einen ungültigen Pfad.".into());
             }
             if !file.is_file() {
                 continue;
             }
             let name = file.name();
             if !names.insert(name.to_owned()) {
-                return Err("WCAP contains duplicate entry paths".into());
+                return Err("Das WCAP-Paket enthält doppelte Pfade.".into());
             }
             let Some((base, filename)) = name.rsplit_once('/') else { continue };
             let Some((category_path, folder)) = base.rsplit_once('/') else { continue };
@@ -192,7 +192,7 @@ impl Package {
         }
         let manifest = read_entry(&mut archive, "asset.xml", MAX_XML_BYTES)?;
         if !deckcraft_pptx::parse_xml(&manifest).map_err(|e| e.to_string())?.root.is("assetPackage") {
-            return Err("WCAP does not contain a valid asset manifest".into());
+            return Err("Das WCAP-Paket enthält kein gültiges Manifest.".into());
         }
         let mut icons = Vec::new();
         for (dir, mut items) in by_category {
@@ -224,14 +224,14 @@ impl Package {
             icons.extend(items.into_values());
         }
         if icons.is_empty() {
-            return Err("WCAP contains no supported icon images".into());
+            return Err("Das WCAP-Paket enthält keine unterstützten Icons.".into());
         }
         icons.sort_by(|a, b| (&a.category, a.name.to_lowercase(), &a.id).cmp(&(&b.category, b.name.to_lowercase(), &b.id)));
         Ok(Self { archive, icons, byte_len })
     }
 
     pub fn image(&mut self, index: usize, variant: Variant) -> Result<(String, Vec<u8>), String> {
-        let path = self.icons.get(index).and_then(|icon| icon.variants.get(&variant)).ok_or("This icon has no image in that variant")?;
+        let path = self.icons.get(index).and_then(|icon| icon.variants.get(&variant)).ok_or("Dieses Icon ist in dieser Variante nicht verfügbar.")?;
         let bytes = read_entry(&mut self.archive, path, MAX_IMAGE_BYTES)?;
         let name = path.rsplit('/').next().unwrap_or(path).to_owned();
         Ok((name, bytes))
@@ -245,14 +245,14 @@ pub fn read_image(path: &str) -> Result<Vec<u8>, String> {
         |path| {
             let m = std::fs::metadata(path).map_err(|e| e.to_string())?;
             if m.len() > MAX_IMAGE_BYTES {
-                return Err("Image exceeds the icon import limit".into());
+                return Err("Das Bild ist zu groß für den Import.".into());
             }
             Ok((m.is_file(), m.len()))
         },
         |path| {
             let mut bytes = Vec::new();
             std::fs::File::open(path).and_then(|f| f.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
-            if bytes.len() as u64 > MAX_IMAGE_BYTES { Err("Image exceeds the icon import limit".into()) } else { Ok(bytes) }
+            if bytes.len() as u64 > MAX_IMAGE_BYTES { Err("Das Bild ist zu groß für den Import.".into()) } else { Ok(bytes) }
         },
     )
 }

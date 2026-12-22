@@ -68,7 +68,7 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "app.openDialog", label: "Open…", params: "{purpose?}" },
     UiCommand { id: "app.forgetRecent", label: "Remove from Recent", params: "{path} → {recent: [paths]}" },
     UiCommand { id: "app.insertPictureDialog", label: "Picture from File…", params: "{}" },
-    UiCommand { id: "app.convertSignText", label: "Convert to Sign Text", params: "{}" },
+    UiCommand { id: "app.convertSignText", label: "In Gebärdentext umwandeln", params: "{}" },
     UiCommand { id: "app.smartArtPictureDialog", label: "Insert Picture in Diagram…", params: "{id?, index}" },
     UiCommand { id: "app.changePictureDialog", label: "Change Picture…", params: "{}" },
     UiCommand { id: "app.insertAudioDialog", label: "Audio from File…", params: "{}" },

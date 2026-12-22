@@ -390,6 +390,20 @@ pub struct SignText {
     pub picture_scale: f64,
     #[serde(default = "sign_scale_default")]
     pub word_spacing: f64,
+    #[serde(default = "sign_scale_default")]
+    pub line_spacing: f64,
+    /// Vertical gap as a fraction of the labelled word’s font size.
+    #[serde(default = "SignText::default_picture_gap")]
+    pub picture_gap: f64,
+    /// Manual frame height in points. Zero lets the text determine the height.
+    #[serde(default)]
+    pub min_height: f64,
+}
+
+impl SignText {
+    pub fn default_picture_gap() -> f64 {
+        0.25
+    }
 }
 
 fn sign_scale_default() -> f64 {

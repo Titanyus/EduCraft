@@ -10,6 +10,7 @@ pub mod edit;
 pub mod file;
 pub mod find;
 pub mod format;
+mod german;
 mod icons;
 pub mod ideas;
 pub mod insert;
@@ -25,7 +26,7 @@ mod richclip;
 pub mod selection;
 pub mod shape;
 mod sign_library;
-mod sign_text;
+pub(crate) mod sign_text;
 mod signs;
 pub mod slide;
 pub mod smartart;
@@ -574,6 +575,12 @@ fn edit_shapes_inner(
         }
         if n == 0 {
             return Err(bad(cmd, "no such shape"));
+        }
+        if matches!(cmd, "shape.resize" | "shape.setBounds") && (p.get("w").is_some() || p.get("h").is_some()) {
+            for id in &ids {
+                let anchor = if cmd == "shape.resize" && boxes.get(id).is_some_and(|x| x.rot != 0.0) { (0.5, 0.5) } else { (0.0, 0.0) };
+                sign_text::resize_frame(doc, &target, *id, p.get("h").is_some(), anchor)?;
+            }
         }
         Ok(Value::from(n))
     })

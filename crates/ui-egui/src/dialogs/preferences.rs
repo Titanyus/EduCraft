@@ -321,8 +321,8 @@ impl PreferencesModel for PreferencesDialog {
         page.groups = vec![general, editing];
         if !cfg!(target_arch = "wasm32") {
             page.groups.push(GroupSpec::new(
-                Some(tl!("Sign Text")),
-                vec![RowSpec::new("signLibrary", tl!("Sign Library Folder"), RowKind::Custom).keywords("sign images folder path")],
+                Some(tl!("Gebärdentext")),
+                vec![RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad")],
             ));
         }
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
@@ -355,7 +355,7 @@ impl PreferencesModel for PreferencesDialog {
                     Ok(_) => Validity::Ok,
                     Err(error) => Validity::Refuse(Message::new(error)),
                 });
-                let shown = PathRow::new(tl!("Sign Library Folder"), binding).pick(super::sign_text::library_pick_request(&before)).show(ui);
+                let shown = PathRow::new(tl!("Gebärdenordner"), binding).pick(super::sign_text::library_pick_request(&before)).show(ui);
                 if let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed())
                     && let Ok(path) = super::sign_text::normalize_library_path(path)
                 {

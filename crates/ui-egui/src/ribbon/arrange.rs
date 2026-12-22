@@ -51,7 +51,7 @@ pub fn arrange_menu(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
     Divider::horizontal().show(ui);
     MenuItem::heading(tl!("Group Objects")).show(ui);
     command_rows(ui, &GROUP);
-    MenuItem::command("arrange.frameSelection").label(tl!("Frame Selection")).show(ui);
+    MenuItem::command("arrange.frameSelection").label(tl!("Auswahl einrahmen")).show(ui);
     Divider::horizontal().show(ui);
     MenuItem::heading(tl!("Position Objects")).show(ui);
     Menu::submenu_row(ui, tl!("Align"), |ui, cx| align_menu(app, ui, cx));

@@ -12,7 +12,7 @@ use crate::{Result, Session};
 const RESOLVE: &str = "signs.resolve";
 
 pub(super) fn specs() -> Vec<CommandSpec> {
-    vec![cmd!(query "signs.resolve", "Resolve Sign Images", [], None,
+    vec![cmd!(query "signs.resolve", "Gebärdenbilder zuordnen", [], None,
         "{text, dictionary: object mapping words or phrases to arrays of candidate sign IDs} → original text and spans with UTF-8 byte offsets, status and candidates",
         always, resolve)]
 }
@@ -106,13 +106,24 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
                 candidates = &node.candidates;
             }
         }
-        let status = match candidates.len() {
+        spans.push(Span { start, end: words[end_word].1, status: Status::Missing, candidates: candidates.to_vec() });
+        first = end_word + 1;
+    }
+    let missing = spans.iter().filter(|span| span.candidates.is_empty()).map(|span| text[span.start..span.end].to_lowercase());
+    let analyses = super::german::lemmas(missing);
+    for span in spans.iter_mut().filter(|span| span.candidates.is_empty()) {
+        let surface = text[span.start..span.end].to_lowercase();
+        let Some(forms) = analyses.get(&surface) else { continue };
+        let ids: BTreeSet<_> =
+            forms.iter().filter_map(|form| nodes[0].next.get(form)).flat_map(|&node| nodes[node].candidates.iter().copied()).collect();
+        span.candidates = ids.into_iter().collect();
+    }
+    for span in &mut spans {
+        span.status = match span.candidates.len() {
             0 => Status::Missing,
             1 => Status::Matched,
             _ => Status::Ambiguous,
         };
-        spans.push(Span { start, end: words[end_word].1, status, candidates: candidates.to_vec() });
-        first = end_word + 1;
     }
     Ok(spans)
 }
@@ -120,6 +131,22 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_inflections_without_changing_text_or_overriding_direct_matches() -> Result<()> {
+        let result = Session::with_new().execute(
+            RESOLVE,
+            &json!({
+                "text":"Äpfel, kaufte Häuser.\nKinder",
+                "dictionary":{"Apfel":["a"],"kaufen":["k"],"Haus":["h"],"Kinder":["plural"],"Kind":["singular"]}
+            }),
+        )?;
+        for (i, id) in ["a", "k", "h", "plural"].iter().enumerate() {
+            assert_eq!(result["spans"][i]["candidates"], json!([id]));
+        }
+        assert_eq!(result["text"], "Äpfel, kaufte Häuser.\nKinder");
+        Ok(())
+    }
 
     #[test]
     fn resolves_longest_phrase_without_crossing_punctuation() -> Result<()> {

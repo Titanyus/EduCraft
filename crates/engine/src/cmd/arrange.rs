@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             reorder
         ),
         cmd!("arrange.group", "Group", ["Arrange"], Some("Cmd+Alt+G"), "{ids?}", has_two, group),
-        cmd!("arrange.frameSelection", "Frame Selection", ["Arrange"], None, "{ids?} → {id} of the framed group", has_selection, frame_selection),
+        cmd!("arrange.frameSelection", "Auswahl einrahmen", ["Arrange"], None, "{ids?} → {id} of the framed group", has_selection, frame_selection),
         cmd!("arrange.ungroup", "Ungroup", ["Arrange"], Some("Cmd+Alt+Shift+G"), "{ids?}", has_selection, ungroup),
         cmd!("arrange.regroup", "Regroup", ["Arrange"], Some("Cmd+Alt+J"), "{}", has_doc, regroup),
         cmd!(
@@ -227,10 +227,10 @@ fn group_selection(s: &mut Session, p: &Value, framed: bool) -> Result<Value> {
         let mut members: Vec<Shape> = current.iter().filter(|x| ids.contains(&x.id)).cloned().collect();
         if framed {
             if members.is_empty() || ids.iter().any(|id| !members.iter().any(|member| member.id == *id)) {
-                return Err(bad(command, "select objects on the current slide"));
+                return Err(bad(command, "Wähle Objekte auf der aktuellen Folie aus."));
             }
             if members.len() == 1 && has_frame_tag(&members[0], "group") && members[0].children().iter().any(|sh| has_frame_tag(sh, "border")) {
-                return Err(bad(command, "the selected group already has a frame"));
+                return Err(bad(command, "Die ausgewählte Gruppe hat bereits einen Rahmen."));
             }
         } else if members.len() < 2 {
             return Err(bad(command, "select two or more objects on the slide"));
@@ -251,13 +251,13 @@ fn group_selection(s: &mut Session, p: &Value, framed: bool) -> Result<Value> {
         let gx = if framed {
             let frame = frame_box(b);
             if ![frame.x, frame.y, frame.w, frame.h].iter().all(|v| v.is_finite()) {
-                return Err(bad(command, "selection has invalid bounds"));
+                return Err(bad(command, "Die Auswahl hat ungültige Abmessungen."));
             }
             members.insert(
                 0,
                 Shape {
                     id: ShapeId(doc.alloc_id().ok_or_else(|| bad(command, NO_ID_SPACE))?),
-                    name: "Selection Frame".into(),
+                    name: "Auswahlrahmen".into(),
                     xfrm: Some(frame),
                     kind: ShapeKind::Shape,
                     geom: Geom::preset("roundRect"),
@@ -276,7 +276,7 @@ fn group_selection(s: &mut Session, p: &Value, framed: bool) -> Result<Value> {
         let n = super::current_shapes(doc, sel).map(|v| v.len()).unwrap_or(0);
         let g = Shape {
             id,
-            name: if framed { "Framed Selection".into() } else { format!("Group {}", n + 1) },
+            name: if framed { "Eingerahmte Auswahl".into() } else { format!("Group {}", n + 1) },
             xfrm: Some(gx),
             kind: ShapeKind::Group { children: members, child: gx },
             tags: if framed { vec![(FRAME_TAG.into(), "group".into())] } else { Vec::new() },

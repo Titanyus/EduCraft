@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::SlideApp;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Target {
     document: u64,
     slide: SlideId,
@@ -63,11 +63,54 @@ fn anchored(rect: Rect, room: Rect, width: f32, height: f32) -> Pos2 {
     Pos2::new(x, y.max(room.top()))
 }
 
+#[derive(Clone)]
+struct PendingLookup {
+    target: Target,
+    text: String,
+    folder: String,
+    due: f64,
+}
+
+fn update_signs(app: &mut SlideApp, ui: &Ui, id: Id) {
+    let Some(pending) = ui.ctx().data(|data| data.get_temp::<PendingLookup>(id)) else { return };
+    let target = pending.target;
+    let valid = app.session.active().is_some_and(|st| {
+        st.uid == target.document
+            && st.current_slide().is_some_and(|slide| slide.id == target.slide)
+            && st.shape(target.shape).and_then(|sh| sh.sign_text.as_ref()).is_some_and(|sign| sign.text == pending.text)
+    });
+    let delay = pending.due - ui.input(|input| input.time);
+    if valid && delay > 0.0 && app.session.active().is_some_and(|st| st.selection.shapes == [target.shape]) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(delay));
+        return;
+    }
+    ui.ctx().data_mut(|data| data.remove::<PendingLookup>(id));
+    if valid {
+        let _ = app.run("signtext.set", json!({"id":target.shape, "library":pending.folder}));
+    }
+}
+
+fn tools_position(frame: Rect, room: Rect) -> Pos2 {
+    let size = Vec2::new(305.0, 335.0);
+    let left = frame.left() - size.x - 8.0;
+    let right = frame.right() + 8.0;
+    let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
+    if right + size.x <= room.right() {
+        Pos2::new(right, y)
+    } else if left >= room.left() {
+        Pos2::new(left, y)
+    } else if frame.top() - size.y - 8.0 >= room.top() {
+        Pos2::new(frame.left().max(room.left()), frame.top() - size.y - 8.0)
+    } else {
+        anchored(frame, room, size.x, size.y)
+    }
+}
+
 fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, range: Range<usize>, text: String) -> Choices {
     let result = if let Some(folder) = app.ui.sign_library.clone() {
         app.run("signtext.alternatives", json!({"id": target.shape, "start": range.start, "end": range.end, "library": folder}))
     } else {
-        Err(tl!("Choose a sign library folder first.").into())
+        Err(tl!("Wähle zuerst einen Gebärdenordner aus.").into())
     };
     let mut popup = Choices { target, range, text, options: Vec::new(), error: None };
     match result {
@@ -91,8 +134,37 @@ fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, range: Range<usize>
     popup
 }
 
+fn setting(ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64, suffix: &str) -> bool {
+    let before = *value;
+    ui.horizontal(|ui| {
+        let title = ui.label(label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let height = ui.spacing().interact_size.y.max(21.0);
+            let button = |ui: &mut Ui, symbol: &str, action: &str| {
+                let name = format!("{label} {action}");
+                let response = ui.add_sized([24.0, height], egui::Button::new(symbol)).on_hover_text(&name);
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{symbol} {name}")));
+                response.clicked()
+            };
+            if button(ui, "+", "erhöhen") {
+                *value = (*value + step).min(*range.end());
+            }
+            ui.add_sized([74.0, height], egui::DragValue::new(value).range(range.clone()).speed(step / 5.0).suffix(suffix).max_decimals(1))
+                .labelled_by(title.id);
+            if button(ui, "−", "verringern") {
+                *value = (*value - step).max(*range.start());
+            }
+        });
+    });
+    *value != before
+}
+
 pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let memory = Id::unique("educraft.sign-choice");
+    let anchor_id = Id::unique("educraft.sign-anchor");
+    let lookup_id = Id::unique("educraft.sign-lookup");
+    update_signs(app, ui, lookup_id);
     let current = (|| {
         let st = app.session.active()?;
         let [id] = st.selection.shapes.as_slice() else { return None };
@@ -118,6 +190,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         ))
     })();
     let Some((target, sign, frame, words)) = current else {
+        ui.ctx().data_mut(|d| d.remove::<(Target, Pos2, Rect, Pos2)>(anchor_id));
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
     };
@@ -126,44 +199,71 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         return;
     }
     let mut change = json!({"id": target.shape});
-    let tools = egui::Area::new(Id::unique("educraft.sign-tools")).order(egui::Order::Foreground).fixed_pos(anchored(frame, room, 300.0, 87.0)).show(
-        ui.ctx(),
-        |ui| {
+    // Keep the original anchor through reflow. Only moving the object or viewport repositions the tools.
+    let position = ui.ctx().data_mut(|data| {
+        if let Some((old, origin, view, pos)) = data.get_temp::<(Target, Pos2, Rect, Pos2)>(anchor_id)
+            && old == target
+            && origin == frame.min
+            && view == room
+        {
+            return pos;
+        }
+        let pos = tools_position(frame, room);
+        data.insert_temp(anchor_id, (target, frame.min, room, pos));
+        pos
+    });
+    let mut text = sign.text.clone();
+    let tools =
+        egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.set_width(285.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tl!("Edit Sign Text")).clicked() {
+                    if ui.button(tl!("Gebärdentext bearbeiten")).clicked() {
                         app.open_dialog("signText", json!({"shapeId": target.shape}));
                     }
                     let mut framed = sign.framed;
-                    if ui.checkbox(&mut framed, tl!("Frame")).changed() {
+                    if ui.checkbox(&mut framed, tl!("Rahmen")).changed() {
                         change["framed"] = json!(framed);
                     }
                 });
-                ui.horizontal(|ui| {
-                    ui.label(tl!("Image Size"));
-                    if ui.small_button("−").on_hover_text(tl!("Smaller sign images")).clicked() {
-                        change["pictureScale"] = json!((sign.picture_scale - 0.1).max(0.25));
+                let mut size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
+                ui.separator();
+                ui.strong("Text");
+                if setting(ui, "Schriftgröße", &mut size, 1.0..=4000.0, 1.0, " pt") {
+                    let _ = app.run("format.size", json!({"size":size}));
+                }
+                let mut percent_setting = |ui: &mut Ui, key: &str, label: &str, factor: f64, min: f64, step: f64| {
+                    let mut percent = factor * 100.0;
+                    if setting(ui, label, &mut percent, min..=400.0, step, " %") {
+                        change[key] = json!(percent / 100.0);
                     }
-                    ui.label(format!("{:.0}%", sign.picture_scale * 100.0));
-                    if ui.small_button("+").on_hover_text(tl!("Larger sign images")).clicked() {
-                        change["pictureScale"] = json!((sign.picture_scale + 0.1).min(4.0));
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tl!("Word Spacing"));
-                    if ui.small_button("−").on_hover_text(tl!("Less space between words")).clicked() {
-                        change["wordSpacing"] = json!((sign.word_spacing - 0.1).max(0.0));
-                    }
-                    ui.label(format!("{:.0}%", sign.word_spacing * 100.0));
-                    if ui.small_button("+").on_hover_text(tl!("More space between words")).clicked() {
-                        change["wordSpacing"] = json!((sign.word_spacing + 0.1).min(4.0));
-                    }
+                };
+                percent_setting(ui, "wordSpacing", "Wortabstand", sign.word_spacing, 0.0, 10.0);
+                percent_setting(ui, "lineSpacing", "Zeilenabstand", sign.line_spacing, 0.0, 10.0);
+                ui.separator();
+                ui.strong("Gebärdenbilder");
+                percent_setting(ui, "pictureScale", "Bildgröße", sign.picture_scale, 25.0, 10.0);
+                percent_setting(ui, "pictureGap", "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                ui.separator();
+                let title = ui.strong("Direkteingabe");
+                egui::ScrollArea::vertical().max_height(66.0).auto_shrink([false, false]).show(ui, |ui| {
+                    ui.add(egui::TextEdit::multiline(&mut text).id(Id::unique(("sign-input", target))).desired_rows(3).desired_width(f32::INFINITY))
+                        .labelled_by(title.id);
                 });
             });
-        },
-    );
+        });
+    if text != sign.text {
+        change["text"] = json!(text);
+    }
     if change.as_object().is_some_and(|p| p.len() > 1) {
-        let _ = app.run("signtext.set", change);
+        if app.run("signtext.set", change).is_ok() && text != sign.text {
+            ui.ctx().data_mut(|d| d.remove::<PendingLookup>(lookup_id));
+            if let Some(folder) = app.ui.sign_library.clone() {
+                let due = ui.input(|input| input.time) + 0.3;
+                ui.ctx().data_mut(|d| d.insert_temp(lookup_id, PendingLookup { target, text, folder, due }));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+            }
+        }
     }
     let mut opened = false;
     for (range, rect) in &words {
@@ -173,7 +273,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         }
         let response = ui.interact(rect, Id::unique(("sign-word", target.shape, range.start)), Sense::click());
         if let Some(word) = sign.text.get(range.clone()) {
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} · {word}", tl!("Sign alternatives"))));
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{} · {word}", tl!("Gebärden zur Auswahl"))));
         }
         if response.clicked() {
             opened = true;
@@ -196,13 +296,17 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(245.0);
                 ui.horizontal(|ui| {
-                    ui.strong(tl!("Sign Alternatives"));
-                    close |= ui.small_button(tl!("Close")).clicked();
+                    ui.strong(tl!("Gebärden zur Auswahl"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let button = ui.add_sized([22.0, 22.0], egui::Button::new("×").frame(false)).on_hover_text("Schließen");
+                        button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "× Schließen"));
+                        close |= button.clicked();
+                    });
                 });
                 if let Some(error) = &popup.error {
                     ui.label(error);
                 } else if popup.options.is_empty() {
-                    ui.label(tl!("No other sign image was found for this word."));
+                    ui.label(tl!("Für dieses Wort wurde keine weitere Gebärde gefunden."));
                 }
                 egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
                     for option in &popup.options {

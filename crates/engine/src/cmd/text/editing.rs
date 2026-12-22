@@ -21,7 +21,7 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let sh = shape_of(s, id)?;
     if sh.sign_text.is_some() {
-        return Err(bad("text.edit", "use Edit Sign Text to edit this object"));
+        return Err(bad("text.edit", "Wähle „Gebärdentext bearbeiten“, um dieses Objekt zu ändern."));
     }
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let body = match (&sh.kind, cell) {
