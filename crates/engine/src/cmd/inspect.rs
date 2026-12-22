@@ -79,6 +79,10 @@ pub fn shape_summary(ctx: Option<&Ctx>, sh: &Shape, depth: usize) -> Value {
         {
             o.insert("text".into(), json!(t.text()));
         }
+        if let Some(sign) = &sh.sign_text {
+            o.insert("kind".into(), json!("signText"));
+            o.insert("text".into(), json!(sign.text));
+        }
         if let Some(f) = fill {
             o.insert("fill".into(), f);
         }

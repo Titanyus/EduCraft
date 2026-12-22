@@ -18,10 +18,22 @@ Die Intelligenz gehört in die Engine, nicht in eine überladene Oberfläche. De
 | Bilder vergrößern/verkleinern | Relative Gebärdenbildgröße am Objekt verändern, Proportionen und Layout automatisch aktualisieren |
 | Zeilen-Bilder löschen | Gebärden für ausgewählten Textbereich gezielt ausblenden; keine geometrische Näherung |
 | Alle Bilder löschen | Gebärdenunterstützung des Objekts deaktivieren oder entfernen; dokumentweiter Löschvorgang nur bewusst |
-| Rahmen ziehen | Optionaler mitwachsender Rahmen; normales DeckCraft-Zeichenwerkzeug bleibt verfügbar |
+| Auswahl automatisch einrahmen | Optionaler mitwachsender Rahmen am Gebärdentextobjekt; normales DeckCraft-Zeichenwerkzeug bleibt verfügbar |
 | PMS/Fingeralphabet | Konfigurierbarer Modus, bevorzugte Einstellung merken; bestehende schulspezifische Regeln erhalten |
 
 Die zuletzt betrachteten zwei Ribbon-Screenshots zeigen insbesondere die schlanke Oberfläche und die Untermenüs für Wortabstand und Bildtausch. Sie werden hier nur funktional beschrieben und nicht veröffentlicht.
+
+Mit dem Rahmenbefehl berechnet das PowerPoint-Makro die äußeren Grenzen der aktuell ausgewählten Objekte und zeichnet mit etwas Abstand ein abgerundetes Rechteck dahinter. Sind Textfeld und Gebärdenbilder gemeinsam ausgewählt, umfasst der Rahmen beides. Er wird als eigene Form angelegt und folgt späteren Änderungen der Auswahl oder ihrer Objekte nicht automatisch.
+
+In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem abgerundeten Rahmen. Der Befehl steht im Menü **Anordnen**, im Kontextmenü der Auswahl und für Automatisierung als `arrange.frameSelection` zur Verfügung. Beim Bearbeiten der Gruppe passt sich der Rahmen an geänderte Objektmaße an.
+
+## Natives Gebärdentextobjekt
+
+Über **Einfügen → Sign Text** lässt sich ein Gebärdentext anlegen. Ein vorhandenes Textfeld kann über dessen Kontextmenü in Gebärdentext umgewandelt werden. **Edit Sign Text** öffnet Text, Umbruchbreite und Rahmenoption erneut. Für die manuelle Bildzuordnung zunächst ein Bild in die Präsentation einfügen. Dann im Dialog ein eindeutig vorkommendes Wort oder eine Wortgruppe und das eingebettete Bild auswählen. Mit **Frame Selection** lässt sich der integrierte Rahmen des ausgewählten Gebärdentextobjekts einschalten.
+
+Text, Zeilenumbrüche und Bildzuordnungen bleiben in `.deckcraft` editierbar. Mehrwortausdrücke bleiben beim Umbruch zusammen. Der erste Stand verwendet einheitliche Textformatierung. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
+
+Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. Über `dictionary` und `images` werden eindeutige Treffer aus der Gebärdenliste zu eingebetteten Medien aufgelöst. Mit `annotations` lassen sich Wortbereiche und mehrere Bilder ausdrücklich angeben. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die automatische Flexionsanalyse und das Einlesen der privaten Bibliothek sind noch offen.
 
 ## Drei Interaktionsebenen (Vorschlag)
 

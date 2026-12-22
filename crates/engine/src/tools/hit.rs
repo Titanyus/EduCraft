@@ -267,6 +267,9 @@ pub(super) fn hit_shape(st: &crate::DocState, sh: &Shape, p: Point, tol: f64) ->
             if !inside {
                 return None;
             }
+            if sh.sign_text.is_some() {
+                return Some(Hit::Shape { id: sh.id, text: false });
+            }
             let has_text = matches!(sh.kind, ShapeKind::Shape) && (sh.text.as_ref().is_some_and(|t| !t.is_empty()) || sh.ph.is_some() || sh.text_box);
             // Match rendering: an explicit No Fill overrides the style, and style/theme fills
             // can themselves be No Fill. Empty, text-less interiors then let clicks through.

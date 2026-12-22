@@ -38,6 +38,7 @@ mod protocol_fields;
 mod replace_fonts;
 mod reuse_slides;
 pub(crate) mod save_failure;
+mod sign_text;
 mod size_position;
 mod slide_size;
 mod spelling;
@@ -168,6 +169,7 @@ pub(crate) const FORMS: &[(&str, FormSpec)] = &[
     ("symbol", FormSpec { action: Some(symbol::action), ..FormSpec::new(symbol::open, symbol::finish, false) }),
     ("action", FormSpec::new(action::open, action::finish, true)),
     ("altText", FormSpec::new(alt_text::open, alt_text::finish, true)),
+    ("signText", FormSpec::new(sign_text::open, sign_text::finish, true)),
     ("export", FormSpec::new(export::open, export::finish, true)),
     ("themeColors", FormSpec::new(theme_colors::open, theme_colors::finish, true)),
     ("themeFonts", FormSpec::new(theme_fonts::open, theme_fonts::finish, true)),

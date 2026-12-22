@@ -8,7 +8,7 @@ Stand: 2026-12-12. Alle Implementierungsschritte offen, sofern nicht anders ange
 |---|---|---|
 | 0 | Unverändertes DeckCraft unter Windows bauen und starten | Reproduzierbarer Build, normale Texte/Bilder/Gruppen, Seitenformat, Druck/PDF, Präsentation, Auswahl und Kontextwerkzeuge praktisch erprobt |
 | 1 | Lokalen Bibliotheksindex und Legacy-Import erstellen | Vollständiger Scan ohne Veränderung der Originale, Dubletten/Konflikte sichtbar, Suche und Vorschau |
-| 2 | Gebärdenauflösung entwickeln | Deterministische Baseline gegen Legacy-Regeln, schulspezifische Ausnahmen, reproduzierbare Kandidaten; erweiterte Sprachanalyse separat evaluieren |
+| 2 | Gebärdenauflösung entwickeln | Gebärdenliste mit Grundformen und festen Ausdrücken, lokale Sprachanalyse für gebeugte Eingaben, reproduzierbare Kandidaten; Legacy-Regeln als Vergleich und für schulspezifische Ausnahmen |
 | 3 | Gebärdentext-Prototyp und native Modellentscheidung | Text bleibt editierbar, variable Bildbreiten, mehrere Zeilen, Skalierung/Reflow getrennt, Undo, Speichern/Öffnen, Ausgabe |
 | 4 | Schlanke UI integrieren | Gebärden hinzufügen, Bild anklicken und Alternative direkt übernehmen, objektbezogene Größen-/Abstandsregler; Gesten und Tastatur getestet |
 | 5 | Reale Arbeitsblätter im Unterrichtsworkflow testen | Lehrkräfte bestätigen Nutzen, Bedienbarkeit und fachliche Korrektheit; Stabilität vor Umstieg |

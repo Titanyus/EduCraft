@@ -1,7 +1,8 @@
 //! Arrange: order, group, align, distribute, rotate and flip.
 
+use deckcraft_color::SchemeSlot;
 use deckcraft_geom::{Point, Rect, Xfrm};
-use deckcraft_model::{Shape, ShapeId, ShapeKind};
+use deckcraft_model::{ColorRef, Fill, Geom, Line, Shape, ShapeId, ShapeKind};
 use serde_json::{Value, json};
 
 use super::{
@@ -39,6 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             reorder
         ),
         cmd!("arrange.group", "Group", ["Arrange"], Some("Cmd+Alt+G"), "{ids?}", has_two, group),
+        cmd!("arrange.frameSelection", "Frame Selection", ["Arrange"], None, "{ids?} → {id} of the framed group", has_selection, frame_selection),
         cmd!("arrange.ungroup", "Ungroup", ["Arrange"], Some("Cmd+Alt+Shift+G"), "{ids?}", has_selection, ungroup),
         cmd!("arrange.regroup", "Regroup", ["Arrange"], Some("Cmd+Alt+J"), "{}", has_doc, regroup),
         cmd!(
@@ -192,15 +194,49 @@ fn group_depth(shapes: &[Shape]) -> usize {
 }
 
 fn group(s: &mut Session, p: &Value) -> Result<Value> {
+    group_selection(s, p, false)
+}
+
+fn frame_selection(s: &mut Session, p: &Value) -> Result<Value> {
+    let ids = targets(s, p)?;
+    if let [id] = ids.as_slice()
+        && s.doc()?.shape(*id).is_some_and(|shape| shape.sign_text.is_some())
+    {
+        return s.execute("signtext.set", &json!({"id": id, "framed": true}));
+    }
+    group_selection(s, p, true)
+}
+
+const FRAME_TAG: &str = "EDUCRAFT_SELECTION_FRAME";
+const FRAME_COMMAND: &str = "arrange.frameSelection";
+
+fn has_frame_tag(shape: &Shape, role: &str) -> bool {
+    shape.tags.iter().any(|(key, value)| key == FRAME_TAG && value == role)
+}
+
+fn frame_box(bounds: Rect) -> Xfrm {
+    let padding = 12.0;
+    Xfrm::new(bounds.x0 - padding, bounds.y0 - padding, bounds.width() + 2.0 * padding, bounds.height() + 2.0 * padding)
+}
+
+fn group_selection(s: &mut Session, p: &Value, framed: bool) -> Result<Value> {
+    let command = if framed { FRAME_COMMAND } else { "arrange.group" };
     let ids = targets(s, p)?;
     s.edit(|doc, sel| {
         let current = super::current_shapes(doc, sel).cloned().unwrap_or_default();
         let mut members: Vec<Shape> = current.iter().filter(|x| ids.contains(&x.id)).cloned().collect();
-        if members.len() < 2 {
-            return Err(bad("arrange.group", "select two or more objects on the slide"));
+        if framed {
+            if members.is_empty() || ids.iter().any(|id| !members.iter().any(|member| member.id == *id)) {
+                return Err(bad(command, "select objects on the current slide"));
+            }
+            if members.len() == 1 && has_frame_tag(&members[0], "group") && members[0].children().iter().any(|sh| has_frame_tag(sh, "border")) {
+                return Err(bad(command, "the selected group already has a frame"));
+            }
+        } else if members.len() < 2 {
+            return Err(bad(command, "select two or more objects on the slide"));
         }
         if group_depth(&members) + 1 > MAX_GROUP_DEPTH {
-            return Err(bad("arrange.group", format!("groups can be nested at most {MAX_GROUP_DEPTH} deep")));
+            return Err(bad(command, format!("groups can be nested at most {MAX_GROUP_DEPTH} deep")));
         }
         // Keep the look slide placeholders inherit before grouping breaks their layout links.
         super::edit::detach_on_slide(doc, sel, &mut members);
@@ -211,18 +247,42 @@ fn group(s: &mut Session, p: &Value) -> Result<Value> {
             m.ph = None;
         }
         let xs: Vec<Xfrm> = members.iter().filter_map(|m| m.xfrm).collect();
-        let b = union_bounds(&xs).ok_or_else(|| bad("arrange.group", "nothing to group"))?;
-        let gx = Xfrm::new(b.x0, b.y0, b.width(), b.height());
-        let id = ShapeId(doc.alloc_id().ok_or_else(|| bad("arrange.group", NO_ID_SPACE))?);
+        let b = union_bounds(&xs).ok_or_else(|| bad(command, "nothing to group"))?;
+        let gx = if framed {
+            let frame = frame_box(b);
+            if ![frame.x, frame.y, frame.w, frame.h].iter().all(|v| v.is_finite()) {
+                return Err(bad(command, "selection has invalid bounds"));
+            }
+            members.insert(
+                0,
+                Shape {
+                    id: ShapeId(doc.alloc_id().ok_or_else(|| bad(command, NO_ID_SPACE))?),
+                    name: "Selection Frame".into(),
+                    xfrm: Some(frame),
+                    kind: ShapeKind::Shape,
+                    geom: Geom::preset("roundRect"),
+                    fill: Some(Fill::None),
+                    line: Some(Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0)),
+                    decorative: true,
+                    tags: vec![(FRAME_TAG.into(), "border".into())],
+                    ..Default::default()
+                },
+            );
+            frame
+        } else {
+            Xfrm::new(b.x0, b.y0, b.width(), b.height())
+        };
+        let id = ShapeId(doc.alloc_id().ok_or_else(|| bad(command, NO_ID_SPACE))?);
         let n = super::current_shapes(doc, sel).map(|v| v.len()).unwrap_or(0);
         let g = Shape {
             id,
-            name: format!("Group {}", n + 1),
+            name: if framed { "Framed Selection".into() } else { format!("Group {}", n + 1) },
             xfrm: Some(gx),
             kind: ShapeKind::Group { children: members, child: gx },
+            tags: if framed { vec![(FRAME_TAG.into(), "group".into())] } else { Vec::new() },
             ..Default::default()
         };
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.group", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad(command, "no slide"))?;
         let at = list.iter().rposition(|x| ids.contains(&x.id)).unwrap_or(list.len());
         list.insert(at + 1, g);
         list.retain(|x| !ids.contains(&x.id));
@@ -296,6 +356,7 @@ fn refit_list(old: Option<&Vec<Shape>>, list: &mut [Shape], depth: usize) {
             )
         });
         let smart = sh.diagram.is_some();
+        let framed = has_frame_tag(sh, "group");
         let ShapeKind::Group { children, child } = &mut sh.kind else { continue };
         refit_list(old_children, children, depth + 1);
         if smart {
@@ -311,6 +372,15 @@ fn refit_list(old: Option<&Vec<Shape>>, list: &mut [Shape], depth: usize) {
             continue;
         }
         let Some(group) = sh.xfrm else { continue };
+        if framed && let Some(border) = children.iter().position(|c| has_frame_tag(c, "border")) {
+            let content: Vec<_> = children.iter().enumerate().filter(|(index, _)| *index != border).filter_map(|(_, c)| c.xfrm).collect();
+            if let Some(bounds) = union_bounds(&content) {
+                let frame = frame_box(bounds);
+                if [frame.x, frame.y, frame.w, frame.h].iter().all(|v| v.is_finite()) {
+                    children[border].xfrm = Some(frame);
+                }
+            }
+        }
         let xs: Vec<Xfrm> = children.iter().filter_map(|c| c.xfrm).collect();
         let Some(u) = union_bounds(&xs) else { continue };
         if ![u.x0, u.y0, u.x1, u.y1].iter().all(|v| v.is_finite()) {
@@ -606,3 +676,38 @@ fn guide_list(s: &mut Session, _p: &Value) -> Result<Value> {
 #[cfg(test)]
 #[path = "guides_tests.rs"]
 mod guides_tests;
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    fn framed_bounds(s: &Session) -> Result<(Rect, Rect)> {
+        let st = s.doc()?;
+        let group = st.selected_shapes().into_iter().next().ok_or_else(|| bad(FRAME_COMMAND, "missing selected group"))?;
+        let mut members = group.children().iter();
+        let bounds = |sh: &Shape| sh.xfrm.map(|x| x.bounds());
+        let border = members.next().and_then(bounds).ok_or_else(|| bad(FRAME_COMMAND, "missing border"))?;
+        let content = members.filter_map(bounds).reduce(|a, b| a.union(b)).ok_or_else(|| bad(FRAME_COMMAND, "missing content"))?;
+        assert!(border.x0 < content.x0 && border.y0 < content.y0 && border.x1 > content.x1 && border.y1 > content.y1);
+        Ok((border, content))
+    }
+
+    #[test]
+    fn frame_follows_content_resize_and_undo() -> Result<()> {
+        let mut s = Session::with_new();
+        let text = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 220, 60], "text": "Brot\nApfel"}))?["id"].clone();
+        let second = s.execute("shape.insert", &json!({"preset": "rect", "rect": [130, 180, 90, 60]}))?["id"].clone();
+        assert!(s.execute(FRAME_COMMAND, &json!({"ids": [text, 0]})).is_err());
+        s.execute(FRAME_COMMAND, &json!({"ids": [text, second]}))?;
+        let (before, _) = framed_bounds(&s)?;
+        assert!(s.execute(FRAME_COMMAND, &json!({})).is_err());
+        s.execute("shape.setBounds", &json!({"id": text, "h": 180}))?;
+        let (after, _) = framed_bounds(&s)?;
+        assert!(after.height() > before.height());
+        s.execute("shape.setBounds", &json!({"id": text, "h": 60}))?;
+        assert_eq!(framed_bounds(&s)?.0, before);
+        s.execute("edit.undo", &json!({}))?;
+        assert_eq!(framed_bounds(&s)?.0, after);
+        Ok(())
+    }
+}

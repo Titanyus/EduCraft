@@ -31,6 +31,7 @@ log = { workspace = true }
 image = { workspace = true }
 chrono = { workspace = true }
 unicode-properties = { workspace = true }
+unicode-segmentation = { workspace = true }
 
 [dev-dependencies]
 deckcraft-anim = { workspace = true }

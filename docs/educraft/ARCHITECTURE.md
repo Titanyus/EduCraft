@@ -45,11 +45,13 @@ Die Karte ist keine vollständige Abhängigkeitsanalyse. Vor einem Eingriff Aufr
 - sign-layout: reine geometrische Berechnung für Wort-/Phrasenblöcke, Umbruch und Positionierung.
 - Integration im model/text/render/engine/ui-egui; an vorhandenen Schichten ausrichten. Namen und tatsächliche Crate-Grenzen nach Prototyp und Layer-Check festlegen. Keine zusätzliche GUI- oder Python-Pflichtabhängigkeit im Kern.
 
-Für die erste Version vorhandene Regeln und deterministische Logik verwenden. Fortgeschrittene deutsche Lemmatisierung (z. B. lokale Modelle oder Rust-kompatible Lösung) evaluieren, nicht voraussetzen. Frühere Ideen spaCy/HanTa/DWDSmor sind Kandidaten, keine geprüften Entscheidungen. Offline-, Lizenz-, Installations-, Performance- und WASM-Auswirkungen prüfen.
+Der erste Befehl sucht deterministisch in der übergebenen Gebärdenliste. Für gebeugte Eingaben soll eine lokale Lemmatisierung die Suche nach der Grundform ergänzen. Legacy-Regeln dienen als Vergleich und für schulspezifische Ausnahmen. Der DWDSmor-Versuch ist in [LIBRARY.md](LIBRARY.md#kandidat-für-deutsche-flexionsformen) beschrieben. Vor einer Integration Offline-Nutzung, Lizenz, Installation, Laufzeit und WASM-Verfügbarkeit prüfen.
 
-## 4. Native Gebärdenobjekte: bevorzugte Richtung, Implementierung offen
+## 4. Native Gebärdentextobjekte
 
-Ein kanonisches Textmodell mit strukturierten Annotationen, nicht eine Sammlung unabhängiger Shapes oder veränderter Leerzeichen. Eine neue ShapeKind-Variante oder eine optionale, spezialisierte Erweiterung bestehender Textobjekte untersuchen. Alternativ kann ein intelligentes Gruppenobjekt mit zentralen Metadaten als risikoarmer Layoutprototyp dienen. Da PPTX-Exportkompatibilität nicht mehr wichtig ist, darf sie die native Architektur nicht bestimmen.
+Das native Dokument speichert den Text und seine strukturierten Bildzuordnungen gemeinsam. Die sichtbaren Wort- und Bildpositionen werden beim Zeichnen berechnet.
+
+Der erste native Stand speichert `SignText` als optionalen Bestandteil einer Form. Ein- und mehrzeiliger Text verwenden dasselbe Objekt. Gespeichert werden der Originaltext mit manuellen Umbrüchen, Wort- und Phrasenbereiche mit Gebärden-IDs und eingebetteten Bildern, die Umbruchbreite und die Rahmenoption. Editor und Export verwenden dieselbe Layoutberechnung. Ändert sich die Umbruchbreite, bleiben die Zuordnungen am Text verankert. Die Griffe des bestehenden Formeneditors skalieren das Objekt, während die Umbruchbreite im Gebärdentextdialog geändert wird. Individuelle Zeichenformatierung ist eine spätere Erweiterung.
 
 Bestehende Shape::tags und SmartArt-Gruppen zeigen mögliche Metadaten-/Regenerationsmuster, sind aber kein Nachweis, dass sie für langfristige Textbearbeitung ausreichen. Neue ShapeKinds haben Auswirkungen auf exhaustive matches, Renderer, Editieren, Selektion, Hit-Tests, Serialisierung, Medienreferenzen, Copy/Paste und bestehende Exportpfade. Kein Umbau normaler Textlayoutpfade ohne konkreten Bedarf.
 
@@ -69,7 +71,7 @@ Die native Speicherung soll vorhandenen ZIP/JSON/Media-Mechanismus nutzen. Versi
 
 ## 6. Entwicklungsorganisation
 
-Upstream-Code und Funktionen erhalten; Erweiterungen in klar begrenzten Dateien/Modulen. Upstream-Updates gezielt und nach Tests übernehmen, nicht unkontrolliert. Bestehende AGENTS.md unverändert lassen; diese Dokumentation als ergänzende Arbeitsgrundlage lesen. Kleine Arbeitspakete, gezielte Dateisuche, Tests, nachvollziehbare Commits. Quellcode und technische Bezeichner vorzugsweise Englisch, Projektplanung Deutsch. Benutzertexte in vorhandene Lokalisierung integrieren.
+Upstream-Code und Funktionen erhalten; Erweiterungen in klar begrenzten Dateien/Modulen. Upstream-Updates gezielt und nach Tests übernehmen, nicht unkontrolliert. Die Craft-Regeln in AGENTS.md zusammen mit den ergänzenden EduCraft-Regeln lesen. Kleine Arbeitspakete, gezielte Dateisuche, Tests, nachvollziehbare Commits. Quellcode und technische Bezeichner vorzugsweise Englisch, Projektplanung Deutsch. Benutzertexte in vorhandene Lokalisierung integrieren.
 
 Keine privaten Bilder, Makros oder Listen in das öffentliche Repository kopieren. Für Tests synthetische oder nachweislich freigegebene Bilder und Textbeispiele verwenden. Separate Bibliothek nur für lokale Integrationstests anbinden.
 

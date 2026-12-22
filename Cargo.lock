@@ -2499,6 +2499,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "unicode-properties",
+ "unicode-segmentation",
  "zip 3.0.0",
 ]
 

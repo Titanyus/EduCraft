@@ -502,6 +502,15 @@ pub fn slides_to_outline(p: &Presentation) -> String {
             if sh.ph_type().is_some_and(|k| k.is_title() || k.is_footer_kind()) {
                 continue;
             }
+            if let Some(sign) = &sh.sign_text {
+                for line in sign.text.replace("\r\n", "\n").split(['\n', '\r']) {
+                    if !line.trim().is_empty() {
+                        out.push('\t');
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+            }
             if let Some(t) = &sh.text {
                 for para in &t.paragraphs {
                     if para.is_empty() {

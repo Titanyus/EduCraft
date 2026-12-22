@@ -1061,6 +1061,20 @@ pub fn export(p: &Presentation) -> Result<Vec<u8>, PptxError> {
 /// Write a package for `ext`: `potx` (template) and `ppsx` (slide show) differ from `pptx` only in
 /// the main part's content type.
 pub fn export_as(p: &Presentation, ext: &str) -> Result<Vec<u8>, PptxError> {
+    let has_sign_text = |shapes: &[Shape]| {
+        let mut found = false;
+        deckcraft_model::walk(shapes, &mut |sh, _| found |= sh.sign_text.is_some());
+        found
+    };
+    if p.slides.iter().any(|s| has_sign_text(&s.shapes))
+        || p.masters
+            .iter()
+            .chain(p.notes_master.iter())
+            .chain(p.handout_master.iter())
+            .any(|m| has_sign_text(&m.shapes) || m.layouts.iter().any(|l| has_sign_text(&l.shapes)))
+    {
+        return Err(PptxError::Unsupported("PowerPoint export does not support native sign text. Save as .deckcraft or export as PDF.".into()));
+    }
     check_table_caps(p)?;
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     let mut exported = convert::pres_to_craft(p);
