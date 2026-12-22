@@ -67,7 +67,7 @@ fn sign_library_folder_picker_and_preferences_share_the_saved_path() {
     assert_eq!(h.state().ui.sign_library.as_deref(), path.to_str());
 
     open_options(&mut h);
-    assert!(h.query_all_by_label("Sign Library Folder").next().is_some());
+    assert!(h.query_all_by_label("Gebärdenordner").next().is_some());
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Browse…").click_accesskit();
     h.run_steps(5);
     assert_eq!(paths.requests()[1].kind, PickKind::Folder);

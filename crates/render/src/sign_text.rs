@@ -40,6 +40,7 @@ struct Unit<'a> {
     width: f64,
     pictures: &'a [SignPicture],
     picture_height: f64,
+    picture_gap: f64,
     align: Option<Align>,
     range: std::ops::Range<usize>,
 }
@@ -96,6 +97,7 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a 
         width: text_width.max(natural * scale + gaps),
         pictures,
         picture_height: height * scale,
+        picture_gap: if pictures.is_empty() { 0.0 } else { font_size * scale_or_default(sign.picture_gap, 0.0) },
         align,
         range: start..start + text.len(),
     }
@@ -104,11 +106,11 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a 
 fn scale_or_default(value: f64, min: f64) -> f64 {
     if value.is_finite() { value.clamp(min, 4.0) } else { 1.0 }
 }
-fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, width: f64, wrapped: bool) {
-    let images_height = line.iter().map(|(_, u)| u.picture_height).fold(0.0, f64::max);
-    let text_y = *y + images_height + if images_height > 0.0 { PICTURE_GAP } else { 0.0 };
+fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, width: f64, wrapped: bool, sign: &SignText) {
     let baseline = |unit: &Unit| unit.label.lines.first().map_or(0.0, |l| l.baseline);
     let max_baseline = line.iter().map(|(_, unit)| baseline(unit)).fold(0.0, f64::max);
+    // Align text baselines, then position every image relative to its own label.
+    let text_y = *y + line.iter().map(|(_, u)| u.picture_height + u.picture_gap - (max_baseline - baseline(u))).fold(0.0, f64::max);
     let slack = line.last().map_or(0.0, |(x, unit)| (width - PAD - x - unit.width).max(0.0));
     let align = line.first().and_then(|(_, unit)| unit.align);
     let shift = match align {
@@ -123,17 +125,16 @@ fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, w
         let images_width = unit.pictures.iter().map(|p| picture_width(p, unit.picture_height)).sum::<f64>()
             + PICTURE_GAP * unit.pictures.len().saturating_sub(1) as f64;
         let mut image_x = x + (unit.width - images_width) / 2.0;
+        let offset = max_baseline - baseline(&unit);
+        let image_bottom = text_y + offset - unit.picture_gap;
+        let image_top = image_bottom - unit.picture_height;
         for pic in unit.pictures {
             let w = picture_width(pic, unit.picture_height);
-            out.pictures.push((pic.media, Rect::new(image_x, *y, image_x + w, *y + unit.picture_height)));
+            out.pictures.push((pic.media, Rect::new(image_x, image_top, image_x + w, image_bottom)));
             image_x += w + PICTURE_GAP;
         }
-        let offset = max_baseline - baseline(&unit);
         text_height = text_height.max(unit.label.content_height + offset);
-        out.words.push((
-            unit.range,
-            Rect::new(x, if unit.pictures.is_empty() { text_y } else { *y }, x + unit.width, text_y + offset + unit.label.content_height),
-        ));
+        out.words.push((unit.range, Rect::new(x, image_top, x + unit.width, text_y + offset + unit.label.content_height)));
         out.labels.push(Label {
             body: unit.body,
             rect: unit.label.inner,
@@ -143,7 +144,7 @@ fn finish_line(out: &mut Layout, line: &mut Vec<(f64, Unit<'_>)>, y: &mut f64, w
         });
         out.width = out.width.max(x + unit.width + PAD);
     }
-    *y = text_y + text_height + LINE_GAP;
+    *y = text_y + text_height + LINE_GAP * scale_or_default(sign.line_spacing, 0.0);
 }
 
 pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
@@ -161,7 +162,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         let rest = &sign.text[offset..end];
         let Some(ch) = rest.chars().next() else { break };
         if matches!(ch, '\r' | '\n') {
-            finish_line(&mut out, &mut line, &mut y, width, false);
+            finish_line(&mut out, &mut line, &mut y, width, false, sign);
             x = PAD;
             offset += if rest.starts_with("\r\n") { 2 } else { 1 };
             continue;
@@ -203,7 +204,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         }
         let u = unit(ctx, &rest[..word_len], offset, sign, pictures, width - 2.0 * PAD);
         if !line.is_empty() && x + u.width + PAD > width {
-            finish_line(&mut out, &mut line, &mut y, width, true);
+            finish_line(&mut out, &mut line, &mut y, width, true, sign);
             x = PAD;
         }
         let next = x + u.width;
@@ -211,7 +212,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         x = next;
         offset += word_len;
     }
-    finish_line(&mut out, &mut line, &mut y, width, false);
-    out.height = y - LINE_GAP + PAD;
+    finish_line(&mut out, &mut line, &mut y, width, false, sign);
+    out.height = (y - LINE_GAP * scale_or_default(sign.line_spacing, 0.0) + PAD).max(sign.min_height.clamp(0.0, 100000.0));
     out
 }

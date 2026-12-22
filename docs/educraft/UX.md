@@ -29,23 +29,29 @@ In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem 
 
 ## Natives Gebärdentextobjekt
 
-Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Sign Text** oder **Convert to Sign Text** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du über **Gebärden → Sign Library Folder** oder unter **Optionen → Sign Text → Sign Library Folder**. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
+Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Gebärdentext** oder **In Gebärdentext umwandeln** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du über **Gebärden → Gebärdenordner** oder unter **Optionen → Gebärdentext → Gebärdenordner**. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
 
-Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Schriftgröße, Fett, Kursiv und Ausrichtung findest du auch im Tab **Gebärden**.
+Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Im Tab **Gebärden** kannst du unter **Schrift** die Schriftart auswählen, die Größe auswählen oder eintippen und Schriftfarbe und Textmarkerfarbe festlegen. Dazu kommen Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen und das Löschen der Formatierung. Unter **Ausrichtung** findest du linksbündig, zentriert, rechtsbündig und Blocksatz.
 
-Am ausgewählten Objekt erscheint ein kleines Werkzeugfenster. Dort kannst du **Edit Sign Text** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält außerdem den separaten Button **Frame Selection**.
+Am ausgewählten Objekt erscheint ein Werkzeugfenster. Unter **Direkteingabe** kannst du mehrzeilig weiterschreiben. Die Folie zeigt den Text sofort. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
+
+Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abstand zwischen Bild und Text stehen zusammen. Klicke für eine genaue Eingabe auf den Zahlenwert. 100 % Zeilenabstand entspricht 5 pt zusätzlichem Platz zwischen zwei vollständigen Wort-Bild-Zeilen. Der Abstand zwischen Bild und Text beträgt anfangs 25 % der jeweiligen Schriftgröße. Bei 16 pt sind das 4 pt, bei 32 pt sind es 8 pt. Die unabhängige Bildskalierung ändert diesen Abstand nicht. Beim Einstellen bleibt das Werkzeugfenster an seinem Platz.
+
+Ziehe einen seitlichen Griff, um die Umbruchbreite zu ändern. Oben und unten kannst du eine Mindesthöhe vorgeben. Das Objekt wächst mit dem Inhalt. Ziehe den unteren Griff bis zum Inhalt zurück, um überschüssigen Platz zu entfernen.
+
+Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält außerdem den separaten Button **Auswahl einrahmen**.
 
 Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
 
-Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die automatische Flexionsanalyse ist noch offen.
+Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die Grundformsuche ist in [LIBRARY.md](LIBRARY.md#kandidat-für-deutsche-flexionsformen) beschrieben.
 
 ## Icon-Bibliothek
 
-Öffne in der Desktop-App **Gebärden → Icon Library**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
+Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
 
 EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden in der Präsentation gespeichert. Der Gebärdenordner für die automatische Wortzuordnung wird separat ausgewählt.
 
-Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Rescan Folder** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Choose Library Folder…** kannst du stattdessen einen bestehenden Ordner auswählen.
+Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Ordner neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Bibliotheksordner wählen…** kannst du stattdessen einen bestehenden Ordner auswählen.
 
 ## Drei Interaktionsebenen (Vorschlag)
 

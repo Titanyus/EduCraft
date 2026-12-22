@@ -48,7 +48,7 @@ craft::ui::words! {
         smartart: plain = "Text Pane";
         thesaurus: plain = "Thesaurus";
         revisions: plain = "Revisions";
-        icon_library: plain = "Icon Library";
+        icon_library: plain = "Icon-Bibliothek";
         pane: plain = "Pane";
         slides: plain = "Slides";
         outline: plain = "Outline";

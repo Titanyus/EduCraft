@@ -67,6 +67,10 @@ impl Session {
                         resize_box(o, handle, Vec2::new(lp.x, lp.y), picture, mods.alt)
                     };
                     self.set_xfrm(*tid, target_nx)?;
+                    if self.doc()?.shape(*tid).is_some_and(|sh| sh.sign_text.is_some()) {
+                        let anchor = if mods.alt { (0.5, 0.5) } else { (if hx < 0.0 { 1.0 } else { 0.0 }, if hy < 0.0 { 1.0 } else { 0.0 }) };
+                        self.edit(|doc, sel| cmd::sign_text::resize_frame(doc, sel, *tid, hy != 0.0, anchor))?;
+                    }
                 }
             }
             Drag::LineEnd { id, end, orig } => {

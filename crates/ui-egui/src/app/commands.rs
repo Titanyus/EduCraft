@@ -320,7 +320,7 @@ impl SlideApp {
             "app.insertPictureDialog" => self.pick_and_insert("picture", "insert.picture"),
             "app.convertSignText" => {
                 if cfg!(target_arch = "wasm32") {
-                    return Err("Converting with a local sign-image folder requires the desktop app.".into());
+                    return Err("Für lokale Gebärdenbilder benötigst du die Desktop-App.".into());
                 }
                 let selected = self.session.active().and_then(|st| {
                     let [id] = st.selection.shapes.as_slice() else { return None };
@@ -337,7 +337,7 @@ impl SlideApp {
                         }
                         self.open_dialog("signLibrary", json!({"shapeId": id}));
                     }
-                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Write text in the text box first.").into()),
+                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Schreibe zuerst etwas ins Textfeld.").into()),
                     _ => return self.run("insert.textBox", json!({})),
                 }
             }

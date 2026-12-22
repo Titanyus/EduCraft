@@ -49,7 +49,7 @@ deckcraft-cli run --print --cmd 'signs.resolve={"text":"Guten Morgen! Äpfel.","
 
 Die Antwort enthält den Originaltext und die Zuordnungen in Lesereihenfolge. `start` und `end` begrenzen den Textbereich als UTF-8-Bytepositionen, wobei `end` exklusiv ist. Der längste passende Ausdruck gewinnt. Die Suche vergleicht kleingeschriebene Wörter und verbindet sie nur über Leerraum. `matched` kennzeichnet einen eindeutigen Kandidaten, `ambiguous` mehrere Kandidaten und `missing` einen fehlenden Eintrag.
 
-Der Befehl liefert Zuordnungen zur Vorschau. Bibliotheksimport, Bilddarstellung und das Speichern von Gebärdentext im Dokument folgen in späteren Schritten.
+Der Befehl liefert Zuordnungen zur Vorschau. Dieselbe Suche verwendet EduCraft bei der Umwandlung und der Direkteingabe.
 
 ### Geplanter Ausbau
 
@@ -65,11 +65,22 @@ Reihenfolge M vs. direkter Treffer bewusst festlegen; frühere VBA-Reihenfolge k
 
 ### Kandidat für deutsche Flexionsformen
 
-Die **DWDSmor Open Edition** kann lokal über ihre Kommandozeile oder Python-Schnittstelle ausprobiert werden. Nach der Installation mit `python -m pip install dwdsmor` in einer separaten virtuellen Umgebung erzeugt `dwdsmor -g bilden` Flexionsformen wie `bildete` mit Angaben zu Wortart und grammatischen Merkmalen. Umgekehrt analysiert `dwdsmor gebildet` die eingegebene Form und liefert unter anderem die Grundform `bilden`. Für EduCraft ist diese Analyse der naheliegende Schritt bei der laufenden Suche. Die Generierung kann zusätzlich beim Testen oder zum Aufbau eines automatisch erneuerbaren Suchindex dienen. [DWDSmor-Dokumentation](https://github.com/zentrum-lexikographie/dwdsmor#usage)
+EduCraft erkennt häufige Endungen und Umlaute lokal, etwa bei „kaufte“, „Äpfel“ und „Häuser“. Für unregelmäßige Formen wie „ging“ → „gehen“ nutzt die Desktop-App automatisch die separat installierte **DWDSmor Open Edition**, wenn der Befehl `dwdsmor` beim Start über `PATH` erreichbar ist. Getestet wurde Version 0.18.0. In PowerShell kannst du mit installiertem Python und Rust im Projektordner eine eigene Umgebung verwenden.
+
+```powershell
+py -m venv "$env:LOCALAPPDATA\EduCraft\Morphologie"
+$skripte = "$env:LOCALAPPDATA\EduCraft\Morphologie\Scripts"
+& "$skripte\python.exe" -m pip install dwdsmor==0.18.0
+$env:Path = "$skripte;$env:Path"
+dwdsmor ging Äpfel
+cargo run --release -p deckcraft
+```
+
+Die Änderung am Suchpfad gilt für das aktuelle PowerShell-Fenster. Für spätere Starts über eine Verknüpfung muss der Ordner `Scripts` im Benutzer-PATH stehen. Der Aufruf `dwdsmor -g bilden` erzeugt Beugungen. EduCraft übergibt die noch nicht zugeordneten Wörter zur Analyse gesammelt an den lokalen Prozess. Im Browser, bei eingeschränktem Automatisierungszugriff oder bei fehlendem Programm greifen die eingebauten Regeln. [DWDSmor-Dokumentation](https://github.com/zentrum-lexikographie/dwdsmor#usage)
 
 Die Abdeckung hängt von Lexikon und Grammatik ab. Für ein beliebiges unbekanntes Wort ist die korrekte Beugung ohne Angaben wie Wortart, Flexionsklasse und gegebenenfalls Stammformen nicht garantiert. Für neue Fachwörter oder Eigennamen gezielt prüfen, ob sich ein eigener Lexikoneintrag ergänzen lässt. Sonst bleiben manuell gepflegte Varianten verfügbar. Bei mehreren Analysen alle passenden Kandidaten erhalten und vorhandenen Schulregeln Vorrang geben.
 
-Vor der Integration die Open Edition mit regelmäßigen und unregelmäßigen Verben, Pluralformen, mehrdeutigen Formen, Komposita und unbekannten Wörtern erproben. Die Open Edition einschließlich Grammatik, Python-Bibliothek und mitgelieferter Lexikondaten steht unter GPL‑2.0. Vor einer Bündelung mit EduCraft sind die Lizenzfolgen zu prüfen. [DWDSmor-Lizenzhinweise](https://github.com/zentrum-lexikographie/dwdsmor#license)
+Die Open Edition einschließlich Grammatik, Python-Bibliothek und mitgelieferter Lexikondaten steht unter GPL‑2.0. Vor einer Bündelung mit EduCraft sind die Lizenzfolgen zu prüfen. [DWDSmor-Lizenzhinweise](https://github.com/zentrum-lexikographie/dwdsmor#license)
 
 ## 5. Einheitliche Illustrationen als separates Projekt
 

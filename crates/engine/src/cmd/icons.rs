@@ -6,8 +6,8 @@ use super::{CommandSpec, always, bad, base64_encode, cmd, has_slide, str_param};
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!(query "icons.list", "Search Icon Package", [], None, "{path, query?} → icon IDs, categories, names and available variants", always, list),
-        cmd!("icons.insert", "Insert Library Icon", [], None, "{path, icon, variant?, rect?} → inserted picture", has_slide, insert),
+        cmd!(query "icons.list", "Icon-Paket durchsuchen", [], None, "{path, query?} → icon IDs, categories, names and available variants", always, list),
+        cmd!("icons.insert", "Icon aus der Bibliothek einfügen", [], None, "{path, icon, variant?, rect?} → inserted picture", has_slide, insert),
     ]
 }
 

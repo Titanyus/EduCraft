@@ -225,12 +225,60 @@ fn click(harness: &mut Harness<'static, SlideApp>, p: Pos2) {
 }
 
 #[test]
+fn sign_ribbon_formats_the_selected_native_object() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    for label in ["Fett", "Zentriert"] {
+        h.get_by_label(label).click();
+        h.run_steps(3);
+    }
+    let state = h.state_mut().run("format.state", json!({})).unwrap();
+    assert_eq!(state["bold"], true);
+    assert_eq!(state["align"], "ctr");
+}
+
+#[test]
+fn sign_live_input_updates_images_without_moving_controls() {
+    let path = std::env::temp_dir().join(format!("educraft-live-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(5);
+    let anchor = h.get_by_label("Gebärdentext bearbeiten").rect();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Direkteingabe").click();
+    h.run_steps(2);
+    h.event(Event::Text(" Äpfel ".into()));
+    h.run_steps(25);
+    std::fs::remove_dir_all(path).unwrap();
+    let st = h.state().session.active().unwrap();
+    let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap();
+    assert!(sign.text.contains("Äpfel"), "{}", sign.text);
+    assert_eq!(sign.annotations.len(), 1);
+    assert_eq!(sign.annotations[0].pictures[0].sign_id, "Apfel.png");
+    assert_eq!(h.get_by_label("Gebärdentext bearbeiten").rect(), anchor);
+}
+
+#[test]
 fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut s = Session::with_new();
     s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();
     let mut h = crate::test_harness::harness(s, Services::default());
     h.run_steps(3);
-    h.get_by_label("Edit Sign Text");
+    h.get_by_label("Gebärdentext bearbeiten");
+    let plus = h.get_by_role_and_label(Role::Button, "+ Schriftgröße erhöhen").rect();
+    let minus = h.get_by_role_and_label(Role::Button, "− Schriftgröße verringern").rect();
+    for label in ["Schriftgröße", "Zeilenabstand", "Abstand Bild–Text", "Bildgröße", "Wortabstand"] {
+        h.get_by_role_and_label(Role::Label, label);
+        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("+ {label} erhöhen")).rect().right(), plus.right());
+        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("− {label} verringern")).rect().left(), minus.left());
+    }
     let st = h.state().session.active().unwrap();
     let shape = st.shape(st.selection.shapes[0]).unwrap();
     let x = shape.xfrm.unwrap();
@@ -241,8 +289,13 @@ fn clicking_a_selected_sign_word_opens_its_choices() {
     let p = screen(h.state(), x.x + (word.x0 + word.x1) / 2.0, x.y + (word.y0 + word.y1) / 2.0);
     click(&mut h, p);
     h.run_steps(3);
-    h.get_by_label("Sign Alternatives");
-    h.get_by_label("Choose a sign library folder first.");
+    h.get_by_label("Gebärden zur Auswahl");
+    h.get_by_label("Wähle zuerst einen Gebärdenordner aus.");
+    let close = h.get_by_role_and_label(Role::Button, "× Schließen");
+    assert!(close.rect().left() > h.get_by_label("Gebärden zur Auswahl").rect().right());
+    close.click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Wähle zuerst einen Gebärdenordner aus.").is_none());
 }
 
 /// The first empty placeholder and the paragraph after Enter keep a list marker and indent.

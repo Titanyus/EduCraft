@@ -1536,6 +1536,32 @@ fn align_and_distribute_refuse_dir_and_to_that_are_not_strings() {
 }
 
 #[test]
+fn sign_frame_handle_reflows_text_without_scaling_it() {
+    let mut s = session();
+    s.prefs.snap_to_grid = false;
+    s.prefs.smart_guides = false;
+    let made = s.execute("signtext.create", &json!({"text":"Apfel Brot Apfel Brot Apfel Brot", "width":400, "x":100,"y":100})).unwrap();
+    let id = ShapeId(made["id"].as_u64().unwrap() as u32);
+    let bounds = |s: &Session| s.doc().unwrap().shape(id).unwrap().xfrm.unwrap();
+    let before = bounds(&s);
+    for (kind, x) in [(PointerKind::Down, 500.0), (PointerKind::Drag, 200.0), (PointerKind::Up, 200.0)] {
+        s.pointer(PointerEvent { kind, x, y: before.y + before.h / 2.0, mods: Mods::default(), tol: 3.0, pressure: None }).unwrap();
+    }
+    let narrow = bounds(&s);
+    assert!(narrow.w < before.w && narrow.h > before.h);
+    assert_eq!(s.execute("signtext.inspect", &json!({})).unwrap()["width"], narrow.w);
+    s.execute("shape.resize", &json!({"w":400})).unwrap();
+    assert_eq!(bounds(&s).h, before.h);
+    s.execute("shape.resize", &json!({"h":300})).unwrap();
+    let st = s.doc().unwrap();
+    let sign = st.shape(id).unwrap().sign_text.as_ref().unwrap();
+    let ctx = deckcraft_model::resolve::Ctx::for_slide(&st.doc, st.current_slide().unwrap()).unwrap();
+    let layout = deckcraft_render::sign_text::layout(&ctx, sign);
+    assert_eq!(layout.height, bounds(&s).h);
+    assert!(layout.words[0].1.height() < before.h);
+}
+
+#[test]
 fn pointer_draw_move_resize() {
     let mut s = session();
     s.set_tool(ToolKind::Shape { preset: "rect".into() });

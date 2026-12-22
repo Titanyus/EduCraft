@@ -141,14 +141,15 @@ fn slides(app: &mut SlideApp, ui: &mut Ui) {
     });
 }
 
-fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
+fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value, signs: bool) {
+    let label = |key, german| if signs { german } else { tl!(key) };
     Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
         Row::new().gap(Gap::Tight).show(ui, |ui, _| {
             let family = state["font"].as_str().unwrap_or_default().to_owned();
             let theme = fonts::theme_font_rows(app);
             let groups = [HostFontGroup::new(None, &theme)];
-            let actions = [Word::plain(tl!("Rescan Installed Fonts")).into()];
-            let picked = FontPicker::new(Word::plain(tl!("Font")), Bind::given(family), fonts::catalog())
+            let actions = [Word::plain(label("Rescan Installed Fonts", "Installierte Schriftarten neu einlesen")).into()];
+            let picked = FontPicker::new(Word::plain(label("Font", "Schriftart")), Bind::given(family), fonts::catalog())
                 .kind(FontPickerKind::Plain)
                 .name_click(NameClick::OpensList)
                 .host(&groups)
@@ -164,13 +165,17 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
             }
             let presets: Vec<_> =
                 deckcraft_engine::cmd::format::SIZES.iter().map(|size| Entry::new(NumberPick::Number(*size), size.to_string())).collect();
-            let size = NumberField::new(Word::plain(tl!("Font size")), Bind::given(state["size"].as_f64()))
+            let size = NumberField::new(Word::plain(label("Font size", "Schriftgröße")), Bind::given(state["size"].as_f64()))
                 .presets(&presets)
                 .preset_click(PresetClick::OpensList)
                 .enabled(commands::resolve(ui.ctx(), "format.size").enabled)
                 .show(ui);
             if let Some(Some(size)) = size.events.committed() {
                 let _ = app.run("format.size", json!({"size": size}));
+            }
+            if signs {
+                IconButton::command(Icon::ClearFormatting.id(), "format.clear").label(Word::plain("Formatierung löschen")).show(ui);
+                return;
             }
             for (command, label, icon) in [
                 ("format.grow", "Increase Font Size", Icon::FontGrow),
@@ -181,15 +186,20 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
             }
         });
         Row::new().gap(Gap::None).show(ui, |ui, _| {
-            for (command, label, icon) in [
-                ("format.bold", "Bold", Icon::Bold),
-                ("format.italic", "Italic", Icon::Italic),
-                ("format.underline", "Underline", Icon::Underline),
-                ("format.strikethrough", "Strikethrough", Icon::Strikethrough),
-                ("format.superscript", "Superscript", Icon::Superscript),
-                ("format.subscript", "Subscript", Icon::Subscript),
+            for (command, name, german, icon) in [
+                ("format.bold", "Bold", "Fett", Icon::Bold),
+                ("format.italic", "Italic", "Kursiv", Icon::Italic),
+                ("format.underline", "Underline", "Unterstrichen", Icon::Underline),
+                ("format.strikethrough", "Strikethrough", "Durchgestrichen", Icon::Strikethrough),
+                ("format.superscript", "Superscript", "Hochgestellt", Icon::Superscript),
+                ("format.subscript", "Subscript", "Tiefgestellt", Icon::Subscript),
             ] {
-                ToggleButton::command(CommandRef::new(command)).label(Word::plain(tl!(label))).icon(icon.id()).icon_only().show(ui);
+                ToggleButton::command(CommandRef::new(command)).label(Word::plain(label(name, german))).icon(icon.id()).icon_only().show(ui);
+            }
+            if signs {
+                text_color(app, ui, TextColor::Highlight, true);
+                text_color(app, ui, TextColor::Font, true);
+                return;
             }
             let spacing = IconButton::new(Icon::CharSpacing.id())
                 .label(Word::plain(tl!("Character Spacing")))
@@ -219,8 +229,8 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
                     MenuItem::command(CommandRef::with_params("format.case", json!({"mode": mode}))).label(Word::plain(tl!(label))).show(ui);
                 }
             });
-            text_color(app, ui, TextColor::Highlight);
-            text_color(app, ui, TextColor::Font);
+            text_color(app, ui, TextColor::Highlight, false);
+            text_color(app, ui, TextColor::Font, false);
             Button::command("format.fontDialog").label(Word::plain(tl!("Font…"))).show(ui);
         });
     });
@@ -245,10 +255,19 @@ impl TextColor {
     }
 }
 
-fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor) {
+fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor, signs: bool) {
     let (key, label, command, icon, color, none) = match target {
-        TextColor::Highlight => (HIGHLIGHT_KEY, "Text Highlight Color", "format.highlight", Icon::Highlight, Color32::YELLOW, Some(tl!("No Color"))),
-        TextColor::Font => (FONT_COLOR_KEY, "Font Color", "format.color", Icon::FontColor, Color32::from_rgb(0xC0, 0, 0), None),
+        TextColor::Highlight => (
+            HIGHLIGHT_KEY,
+            if signs { "Textmarkerfarbe" } else { "Text Highlight Color" },
+            "format.highlight",
+            Icon::Highlight,
+            Color32::YELLOW,
+            Some(if signs { "Keine Farbe" } else { tl!("No Color") }),
+        ),
+        TextColor::Font => {
+            (FONT_COLOR_KEY, if signs { "Schriftfarbe" } else { "Font Color" }, "format.color", Icon::FontColor, Color32::from_rgb(0xC0, 0, 0), None)
+        }
     };
     // Font Color's button applies the colour last picked from its menu, and its bar shows that colour.
     let last = match target {
@@ -270,6 +289,18 @@ fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor) {
     .icon(IconSpec::from(icon.id()).with_mark(IconMark::bar(DataColor::new(color))))
     .icon_only()
     .show(ui);
+}
+
+fn alignment(ui: &mut Ui, signs: bool) {
+    for (command, label, german, icon) in [
+        ("format.alignLeft", "Align Left", "Linksbündig", Icon::AlignLeft),
+        ("format.alignCenter", "Center", "Zentriert", Icon::AlignCenter),
+        ("format.alignRight", "Align Right", "Rechtsbündig", Icon::AlignRight),
+        ("format.justify", "Justify", "Blocksatz", Icon::Justify),
+    ] {
+        let name = if signs { german } else { tl!(label) };
+        ToggleButton::command(CommandRef::new(command)).label(Word::plain(name)).icon(icon.id()).icon_only().show(ui);
+    }
 }
 
 fn paragraph(app: &mut SlideApp, ui: &mut Ui) {
@@ -346,14 +377,7 @@ fn paragraph(app: &mut SlideApp, ui: &mut Ui) {
             });
         });
         Row::new().gap(Gap::None).show(ui, |ui, _| {
-            for (command, label, icon) in [
-                ("format.alignLeft", "Align Left", Icon::AlignLeft),
-                ("format.alignCenter", "Center", Icon::AlignCenter),
-                ("format.alignRight", "Align Right", Icon::AlignRight),
-                ("format.justify", "Justify", Icon::Justify),
-            ] {
-                ToggleButton::command(CommandRef::new(command)).label(Word::plain(tl!(label))).icon(icon.id()).icon_only().show(ui);
-            }
+            alignment(ui, false);
             let direction = IconButton::new(Icon::TextDirection.id())
                 .label(Word::plain(tl!("Text Direction")))
                 .popup(PopupKind::Menu)
@@ -456,18 +480,31 @@ fn drawing(app: &mut SlideApp, ui: &mut Ui) {
     });
 }
 
-/// Opens the Home tab's groups in document-editing order.
-pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+fn take_text_colors(app: &mut SlideApp) {
     // Answers are taken outside group bodies because those bodies also run for measurement.
     for (key, target) in [(HIGHLIGHT_KEY, TextColor::Highlight), (FONT_COLOR_KEY, TextColor::Font)] {
         if let Some(pick) = take_color_answer(app, key) {
             target.apply(app, pick);
         }
     }
+}
+
+pub(super) fn sign_typography(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    take_text_colors(app);
+    let state = fmt_state(app);
+    row.group(RibbonGroup::new("signTypography", "Schrift", Icon::Fonts.id().into()), |ui| font(app, ui, &state, true));
+    row.group(RibbonGroup::new("signAlignment", "Ausrichtung", Icon::AlignLeft.id().into()), |ui| {
+        Row::new().gap(Gap::None).show(ui, |ui, _| alignment(ui, true));
+    });
+}
+
+/// Opens the Home tab's groups in document-editing order.
+pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    take_text_colors(app);
     let state = fmt_state(app);
     row.group(RibbonGroup::new("home.clipboard", Word::plain(tl!("Clipboard")), Icon::Paste.id().into()), |ui| clipboard(app, ui));
     row.group(RibbonGroup::new("home.slides", Word::plain(tl!("Slides")), Icon::NewSlide.id().into()), |ui| slides(app, ui));
-    row.group(RibbonGroup::new("home.font", Word::plain(tl!("Font")), Icon::Fonts.id().into()), |ui| font(app, ui, &state));
+    row.group(RibbonGroup::new("home.font", Word::plain(tl!("Font")), Icon::Fonts.id().into()), |ui| font(app, ui, &state, false));
     row.group(RibbonGroup::new("home.paragraph", Word::plain(tl!("Paragraph")), Icon::AlignLeft.id().into()), |ui| paragraph(app, ui));
     row.group(RibbonGroup::new("home.picture", Word::plain(tl!("Picture")), Icon::Picture.id().into()), |ui| {
         Button::command("app.insertPictureDialog")

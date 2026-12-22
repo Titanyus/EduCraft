@@ -110,21 +110,21 @@ fn load(path: &str, remaining: usize) -> Result<Source, String> {
     if icon_library::is_package(Path::new(path)) {
         let package = Package::load(path)?;
         return if package.byte_len > remaining {
-            Err("The icon library has reached its package memory limit".into())
+            Err("Das Speicherlimit für Icon-Pakete ist erreicht.".into())
         } else {
             Ok(Source::Package(package))
         };
     }
     if !icon_library::supported_image(path) {
-        return Err("Choose a supported image or a WCAP package".into());
+        return Err("Wähle ein unterstütztes Bild oder ein WCAP-Paket aus.".into());
     }
     if !icon_library::readable_image(path, &icon_library::read_image(path)?) {
-        return Err("Cannot read the selected image".into());
+        return Err("Das ausgewählte Bild konnte nicht gelesen werden.".into());
     }
     let name = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or(path).to_owned();
     Ok(Source::Image(Icon {
         id: path.into(),
-        category: "My Icons".into(),
+        category: "Eigene Icons".into(),
         name,
         description: String::new(),
         keywords: String::new(),
@@ -145,7 +145,7 @@ impl SlideApp {
                 self.ui.icon_library_folder = Some(path.to_owned());
                 self.icon_library.scan_folder(Some(path));
             } else {
-                self.set_status(tl!("The icon library folder must have a Unicode path."));
+                self.set_status(tl!("Der Ordnerpfad muss Unicode unterstützen."));
             }
             return;
         }
@@ -154,7 +154,7 @@ impl SlideApp {
                 let mut error = None;
                 for path in paths {
                     if self.ui.icon_library_sources.len() >= MAX_SOURCES {
-                        error = Some(tl!("The icon library has reached its source limit.").to_owned());
+                        error = Some(tl!("Die maximale Anzahl an Quellen ist erreicht.").to_owned());
                         break;
                     }
                     let Some(path) = path.to_str() else { continue };
@@ -174,7 +174,7 @@ impl SlideApp {
                         Err(e) => error = Some(e),
                     }
                 }
-                self.set_status(error.unwrap_or_else(|| tl!("Icon library updated.").to_owned()));
+                self.set_status(error.unwrap_or_else(|| tl!("Icon-Bibliothek aktualisiert.").to_owned()));
             }
             Picked::Unavailable(e) | Picked::Failed(e) => self.set_status(e),
             _ => {}
@@ -184,9 +184,9 @@ impl SlideApp {
 
 fn variant_name(variant: Variant) -> &'static str {
     match variant {
-        Variant::Color => tl!("Color"),
-        Variant::BlackWhite => tl!("Black and White"),
-        Variant::Outline => tl!("Outline"),
+        Variant::Color => tl!("Farbig"),
+        Variant::BlackWhite => tl!("Schwarz-Weiß"),
+        Variant::Outline => tl!("Umriss"),
         Variant::Original => tl!("Original"),
     }
 }
@@ -196,9 +196,9 @@ fn start_pick(app: &mut SlideApp, kind: PickKind) {
         return;
     }
     let request = match kind {
-        PickKind::Folder => PickRequest::folder("iconLibraryFolder").title(tl!("Choose Icon Library Folder")),
+        PickKind::Folder => PickRequest::folder("iconLibraryFolder").title(tl!("Ordner für die Icon-Bibliothek auswählen")),
         PickKind::Package => PickRequest::open("iconPackage").filter("WCAP", &["wcap"]),
-        PickKind::Images => PickRequest::open_many("iconImages").filter(tl!("Images"), &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]),
+        PickKind::Images => PickRequest::open_many("iconImages").filter(tl!("Bilder"), &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]),
     };
     let request = match app.icon_library.folder(app.ui.icon_library_folder.as_deref()).filter(|path| path.is_dir()) {
         Some(folder) => request.directory(folder),
@@ -209,7 +209,7 @@ fn start_pick(app: &mut SlideApp, kind: PickKind) {
 
 pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
     if cfg!(target_arch = "wasm32") {
-        ui.label(tl!("The local icon library is available in the desktop app."));
+        ui.label(tl!("Die lokale Icon-Bibliothek ist in der Desktop-App verfügbar."));
         return;
     }
     app.ui.icon_library_sources.truncate(MAX_SOURCES);
@@ -241,16 +241,16 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         app.icon_library.thumbnails.clear();
     }
     ui.horizontal_wrapped(|ui| {
-        if ui.button(tl!("Import WCAP…")).clicked() {
+        if ui.button(tl!("WCAP importieren…")).clicked() {
             start_pick(app, PickKind::Package);
         }
-        if ui.button(tl!("Add Images…")).clicked() {
+        if ui.button(tl!("Bilder hinzufügen…")).clicked() {
             start_pick(app, PickKind::Images);
         }
-        if ui.button(tl!("Choose Library Folder…")).clicked() {
+        if ui.button(tl!("Bibliotheksordner wählen…")).clicked() {
             start_pick(app, PickKind::Folder);
         }
-        if app.icon_library.folder(app.ui.icon_library_folder.as_deref()).is_some() && ui.button(tl!("Rescan Folder")).clicked() {
+        if app.icon_library.folder(app.ui.icon_library_folder.as_deref()).is_some() && ui.button(tl!("Ordner neu einlesen")).clicked() {
             app.icon_library.scan_folder(app.ui.icon_library_folder.as_deref());
         }
     });
@@ -258,39 +258,39 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             let path = folder.to_string_lossy();
             ui.label(path.as_ref());
-            if ui.button(tl!("Copy Folder Path")).clicked() {
+            if ui.button(tl!("Ordnerpfad kopieren")).clicked() {
                 ui.ctx().copy_text(path.into_owned());
             }
         });
     }
     if let Some(error) = &app.icon_library.folder_error {
-        ui.label(format!("{} {error}", tl!("Cannot scan the icon library folder.")));
+        ui.label(format!("{} {error}", tl!("Der Bibliotheksordner konnte nicht eingelesen werden.")));
     }
     if source_limit {
-        ui.label(tl!("The icon library has reached its source limit."));
+        ui.label(tl!("Die maximale Anzahl an Quellen ist erreicht."));
     }
     let library = &mut app.icon_library;
     if library.selected_source.as_ref().is_some_and(|selected| library.sources.iter().all(|(path, _)| path != selected)) {
         library.selected_source = None;
     }
     if library.sources.is_empty() {
-        ui.label(tl!("Import an icon package or add your own images."));
+        ui.label(tl!("Importiere ein Icon-Paket oder füge eigene Bilder hinzu."));
         return;
     }
-    let search = ui.label(tl!("Search icons"));
+    let search = ui.label(tl!("Icons suchen"));
     ui.add(egui::TextEdit::singleline(&mut library.query).desired_width(f32::INFINITY)).labelled_by(search.id);
     ui.horizontal_wrapped(|ui| {
-        ComboBox::from_label(tl!("Library"))
-            .selected_text(library.selected_source.as_deref().map(file_name).unwrap_or_else(|| tl!("All libraries").into()))
+        ComboBox::from_label(tl!("Bibliothek"))
+            .selected_text(library.selected_source.as_deref().map(file_name).unwrap_or_else(|| tl!("Alle Bibliotheken").into()))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut library.selected_source, None, tl!("All libraries"));
+                ui.selectable_value(&mut library.selected_source, None, tl!("Alle Bibliotheken"));
                 for (path, _) in &library.sources {
                     ui.selectable_value(&mut library.selected_source, Some(path.clone()), file_name(path)).on_hover_text(path);
                 }
             });
         if let Some(selected) = &library.selected_source
             && app.ui.icon_library_sources.contains(selected)
-            && ui.button(tl!("Remove from Library")).clicked()
+            && ui.button(tl!("Aus Bibliothek entfernen")).clicked()
         {
             app.ui.icon_library_sources.retain(|path| path != selected);
             library.selected_source = None;
@@ -316,14 +316,14 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
     if library.category.as_ref().is_some_and(|category| !category_names.contains(category)) {
         library.category = None;
     }
-    ComboBox::from_label(tl!("Category")).selected_text(library.category.as_deref().unwrap_or(tl!("All categories"))).show_ui(ui, |ui| {
-        ui.selectable_value(&mut library.category, None, tl!("All categories"));
+    ComboBox::from_label(tl!("Kategorie")).selected_text(library.category.as_deref().unwrap_or(tl!("Alle Kategorien"))).show_ui(ui, |ui| {
+        ui.selectable_value(&mut library.category, None, tl!("Alle Kategorien"));
         for name in category_names {
             ui.selectable_value(&mut library.category, Some(name.clone()), name);
         }
     });
     ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut library.variant, None, tl!("All styles"));
+        ui.selectable_value(&mut library.variant, None, tl!("Alle Varianten"));
         for variant in [Variant::Color, Variant::BlackWhite, Variant::Outline, Variant::Original] {
             ui.selectable_value(&mut library.variant, Some(variant), variant_name(variant));
         }
@@ -350,7 +350,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         })
         .collect();
     if visible.is_empty() {
-        ui.label(tl!("No icons match these filters."));
+        ui.label(tl!("Keine passenden Icons gefunden."));
         return;
     }
     let mut clicked = None;
