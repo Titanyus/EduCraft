@@ -100,7 +100,9 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a 
         para.runs = runs;
     }
     let rect = Rect::new(0.0, 0.0, 1_000_000.0, LABEL_HEIGHT);
-    let label = deckcraft_text::layout(ctx, &Shape::default(), &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
+    // The layout reads insets, wrapping and anchor from the shape, not from the body beside it.
+    let shape = Shape { text: Some(body.clone()), text_box: true, ..Default::default() };
+    let label = deckcraft_text::layout(ctx, &shape, &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
     let text_width = label.content_width.max(0.0);
     let gaps = PICTURE_GAP * pictures.len().saturating_sub(1) as f64;
     let font_size = label.runs.iter().map(|run| run.size).fold(0.0, f64::max);

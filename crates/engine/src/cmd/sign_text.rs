@@ -892,6 +892,23 @@ mod tests {
     }
 
     #[test]
+    fn a_word_stands_centered_under_its_picture() -> Result<()> {
+        let library = TestLibrary::new("under", &[("Ei.png", 200)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Ei", "width": 200}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let sign = sign(&s)?;
+        let st = s.doc()?;
+        let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(SET, "no slide"))?;
+        let layout = deckcraft_render::sign_text::layout(&ctx, &sign);
+        let text = deckcraft_render::sign_text::text_layout(&sign, &layout);
+        let (Some((_, word)), Some(line)) = (layout.words.first(), text.lines.first()) else { return Err(bad(SET, "no word")) };
+        let (picture, letters) = ((word.x0 + word.x1) / 2.0, (line.extent.0 + line.extent.1) / 2.0);
+        assert!((picture - letters).abs() < 1.0, "picture at {picture}, letters at {letters}");
+        Ok(())
+    }
+
+    #[test]
     fn every_picture_is_found_by_the_word_in_its_file_name() -> Result<()> {
         let cases = [
             ("A\u{308}pfel.png", "Äpfel"),
