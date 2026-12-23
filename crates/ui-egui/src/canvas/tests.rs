@@ -883,3 +883,39 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
         .collect();
     assert!(clashes.is_empty(), "egui reported id clashes: {clashes:?}");
 }
+
+/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+#[test]
+fn one_click_beside_a_sign_text_deselects_it() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let frame = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let shape = st.shapes().iter().find(|shape| json!(shape.id) == id).unwrap();
+        shape.xfrm.unwrap()
+    };
+    let before = frame(&h);
+    let (top, bottom) = (screen(h.state(), before.x, before.y), screen(h.state(), before.x + before.w, before.y + before.h));
+    let middle = (top.x + bottom.x) / 2.0;
+    let turn = screen(h.state(), before.x + before.w / 2.0, before.y) - vec2(0.0, 24.0);
+    let beside = [pos2(middle, bottom.y + 8.0), pos2(top.x + 60.0, top.y - 8.0), pos2(top.x - 7.0, top.y - 7.0), turn, pos2(middle, bottom.y + 60.0)];
+    for typing in [false, true] {
+        for at in beside {
+            h.state_mut().run("edit.select", json!({"id": id})).unwrap();
+            if typing {
+                h.state_mut().run("text.edit", json!({})).unwrap();
+            }
+            // Apart from the click before, or the two would be a double click.
+            h.input_mut().time = Some(h.ctx.input(|input| input.time) + 1.0);
+            h.run_steps(2);
+            click(&mut h, at);
+            h.run_steps(2);
+            let st = h.state().session.active().unwrap();
+            assert!(st.selection.shapes.is_empty() && st.selection.text.is_none(), "typing {typing}, click at {at:?}");
+            assert_eq!(frame(&h), before);
+        }
+    }
+}
