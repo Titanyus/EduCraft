@@ -263,7 +263,12 @@ fn pieces(
 ) -> Result<Vec<Shape>> {
     let mut out = Vec::new();
     for (media, rect) in &layout.pictures {
-        let word = layout.words.iter().find(|(_, word)| word.contains(rect.center())).and_then(|(range, _)| sign.text.get(range.clone()));
+        let word = layout
+            .signs
+            .iter()
+            .chain(&layout.words)
+            .find(|(_, word)| word.contains(rect.center()))
+            .and_then(|(range, _)| sign.text.get(range.clone()));
         out.push(picture_shape(next_id()?, "Gebärde", word.unwrap_or_default(), *media, place(*rect)));
     }
     for label in &layout.labels {

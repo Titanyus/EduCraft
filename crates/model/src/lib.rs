@@ -401,9 +401,37 @@ pub struct SignText {
     /// Corner radius of the frame in points, whatever the size of the frame.
     #[serde(default = "SignText::default_corner_radius")]
     pub corner_radius: f64,
+    /// Where the sign pictures stand. Only table cells use anything but the default.
+    #[serde(default, skip_serializing_if = "SignArrangement::is_above")]
+    pub arrangement: SignArrangement,
+}
+
+/// Where the pictures of sign text stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignArrangement {
+    /// Over their words.
+    #[default]
+    Above,
+    /// In a row after the text, as behind a heading.
+    Behind,
+    /// One sign at the top right and the text at the bottom, beside the cell's own picture.
+    Card,
+}
+
+impl SignArrangement {
+    fn is_above(&self) -> bool {
+        *self == Self::Above
+    }
 }
 
 impl SignText {
+    /// The sign a card shows: that of the longest word or phrase, of equals the last. In
+    /// "rote Paprika" and "170g Mehl" that is the thing itself.
+    pub fn card_sign(&self) -> Option<&SignAnnotation> {
+        self.annotations.iter().filter(|a| !a.hidden && !a.pictures.is_empty()).max_by_key(|a| a.end.saturating_sub(a.start))
+    }
+
     /// Sign text without words and with the default look.
     pub fn empty(width: f64) -> Self {
         SignText {
@@ -418,6 +446,7 @@ impl SignText {
             picture_gap: Self::default_picture_gap(),
             min_height: 0.0,
             corner_radius: Self::default_corner_radius(),
+            arrangement: SignArrangement::Above,
         }
     }
 

@@ -51,6 +51,7 @@ pub(crate) struct PrefDraft {
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
     sign_library: String,
+    picture_library: String,
     sign_alphabet: String,
     /// Empty while the default folder is in use.
     icon_library_folder: String,
@@ -106,6 +107,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
         sign_library: app.ui.sign_library.clone().unwrap_or_default(),
+        picture_library: app.ui.picture_library.clone().unwrap_or_default(),
         sign_alphabet: app.ui.sign_alphabet.clone(),
         icon_library_folder: app.ui.icon_library_folder.clone().unwrap_or_default(),
     }
@@ -128,6 +130,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         app.ui.language.clone_from(&draft.language);
     }
     app.ui.sign_library = (!draft.sign_library.is_empty()).then(|| draft.sign_library.clone());
+    app.ui.picture_library = (!draft.picture_library.is_empty()).then(|| draft.picture_library.clone());
     app.ui.sign_alphabet.clone_from(&draft.sign_alphabet);
     let icon_folder = (!draft.icon_library_folder.is_empty()).then(|| draft.icon_library_folder.clone());
     if app.ui.icon_library_folder != icon_folder {
@@ -376,6 +379,10 @@ impl PreferencesModel for PreferencesDialog {
                         RowSpec::new("iconScan", tl!("Pakete im Ordner"), RowKind::Custom).keywords("Icon Ordner neu einlesen"),
                     ],
                 ),
+                GroupSpec::new(
+                    Some(tl!("Bilder")),
+                    vec![RowSpec::new("pictureLibrary", tl!("Bilder-Ordner"), RowKind::Custom).keywords("Bilder Rezept Deckblatt Ordner Pfad")],
+                ),
             ];
             pages.push(folders);
         }
@@ -401,19 +408,24 @@ impl PreferencesModel for PreferencesDialog {
 
     fn custom_row(&mut self, ui: &mut Ui, key: &str) -> bool {
         match key {
-            "signLibrary" => {
-                let before = self.draft.sign_library.clone();
+            "signLibrary" | "pictureLibrary" => {
+                let (folder, label) = if key == "signLibrary" {
+                    (&mut self.draft.sign_library, tl!("Gebärdenordner"))
+                } else {
+                    (&mut self.draft.picture_library, tl!("Bilder-Ordner"))
+                };
+                let before = folder.clone();
                 let binding = Bind::given(before.clone()).check(|value| match super::sign_text::normalize_library_path(value) {
                     Ok(_) => Validity::Ok,
                     Err(error) => Validity::Refuse(Message::new(error)),
                 });
-                let shown = PathRow::new(tl!("Gebärdenordner"), binding).pick(super::sign_text::library_pick_request(&before)).show(ui);
+                let shown = PathRow::new(label, binding).pick(super::sign_text::library_pick_request(&before)).show(ui);
                 if let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed())
                     && let Ok(path) = super::sign_text::normalize_library_path(path)
                 {
-                    self.draft.sign_library = path.unwrap_or_default();
+                    *folder = path.unwrap_or_default();
                 }
-                before != self.draft.sign_library
+                before != *folder
             }
             "signCheck" => {
                 let check = Button::new(tl!("Ordner prüfen")).icon(crate::icons::Icon::Check.id()).enabled(!self.draft.sign_library.is_empty());
@@ -618,7 +630,7 @@ impl StackDialog for PreferencesDialog {
         } else if field == "signAlphabet" {
             let name = value.as_str().filter(|name| super::sign_text::alphabet(name) == *name).map(str::to_owned);
             json!(name.ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?)
-        } else if field == "signLibrary" {
+        } else if matches!(field, "signLibrary" | "pictureLibrary") {
             let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(super::sign_text::normalize_library_path(path)?.unwrap_or_default())
         } else if field == "iconLibraryFolder" {

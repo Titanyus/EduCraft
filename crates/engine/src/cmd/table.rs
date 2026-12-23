@@ -360,6 +360,9 @@ fn rows_cols(s: &mut Session, p: &Value, op: &str, name: &'static str) -> Result
     };
     let op = op.to_string();
     with_table(s, p, name, move |t| {
+        if t.is_cover() {
+            return Err(bad(name, "Das Rezept-Deckblatt ordnet seine Reihen selbst. Füge Felder hinzu oder entferne sie."));
+        }
         match op.as_str() {
             "rowAbove" | "rowBelow" | "colLeft" | "colRight" => {
                 let ok = match op.as_str() {

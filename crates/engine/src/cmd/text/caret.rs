@@ -350,7 +350,7 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad("text.set", "use signtext.set to edit this object"));
         }
         let target = match (&mut sh.kind, cell) {
-            (ShapeKind::Table(t), Some((r, c))) => t.cell_mut(r, c).filter(|x| x.picture.is_none()).map(|x| &mut x.text),
+            (ShapeKind::Table(t), Some((r, c))) => Some(t).filter(|t| t.takes_text(r, c)).and_then(|t| t.cell_mut(r, c)).map(|x| &mut x.text),
             (ShapeKind::Table(_), None) => None,
             _ => Some(sh.text.get_or_insert_with(TextBody::default)),
         };

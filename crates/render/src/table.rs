@@ -361,13 +361,30 @@ pub fn cell_rects(t: &Table, heights: &[f64]) -> Vec<(usize, usize, Rect)> {
     out
 }
 
-/// Where a picture cell's picture goes in `rect`: whole, centred, inside the cell's margins.
-pub fn picture_rect(cell: &Cell, aspect: f64, rect: Rect) -> Rect {
-    let [l, r, t, b] = cell.margins.unwrap_or([7.2, 7.2, 7.2, 7.2]);
-    let (w, h) = ((rect.width() - l - r).max(0.0), (rect.height() - t - b).max(0.0));
+/// The room for the picture of every cell that takes one, in table space: row, column and box.
+pub fn picture_boxes(rctx: &Ctx, t: &Table) -> Vec<(usize, usize, Rect)> {
+    if !t.rows.iter().flat_map(|row| &row.cells).any(|cell| cell.picture.is_some()) {
+        return Vec::new();
+    }
+    let place = |(r, c, rect): (usize, usize, Rect)| {
+        let cell = t.cell(r, c).filter(|cell| cell.picture.is_some())?;
+        if let Some(sign) = &cell.sign_text {
+            let room = crate::sign_text::cell_layout(rctx, sign, rect.width(), rect.height()).picture_box?;
+            return Some((r, c, room + rect.origin().to_vec2()));
+        }
+        let [left, right, top, bottom] = cell.margins.unwrap_or([7.2, 7.2, 7.2, 7.2]);
+        let (x, y) = (rect.x0 + left, rect.y0 + top);
+        Some((r, c, Rect::new(x, y, (rect.x1 - right).max(x), (rect.y1 - bottom).max(y))))
+    };
+    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
+}
+
+/// A picture of this shape whole in `room`: centred, or in the upper left corner of a card.
+fn picture_rect(aspect: f64, room: Rect, card: bool) -> Rect {
+    let (w, h) = (room.width(), room.height());
     let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
     let (pw, ph) = if w > h * aspect { (h * aspect, h) } else { (w, w / aspect) };
-    let (x, y) = (rect.x0 + l + (w - pw) / 2.0, rect.y0 + t + (h - ph) / 2.0);
+    let (x, y) = if card { (room.x0, room.y0) } else { (room.x0 + (w - pw) / 2.0, room.y0 + (h - ph) / 2.0) };
     Rect::new(x, y, x + pw, y + ph)
 }
 
@@ -383,17 +400,14 @@ pub fn sign_layouts<'a>(rctx: &Ctx, t: &'a Table) -> Vec<((usize, usize), Rect, 
     cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
 }
 
-/// The pictures of the picture cells of `t` as drawn, in table space.
+/// The pictures of the cells of `t` as drawn, in table space.
 pub fn cell_pictures(rctx: &Ctx, t: &Table) -> Vec<(deckcraft_model::MediaId, Rect)> {
-    if !t.rows.iter().flat_map(|row| &row.cells).any(|cell| cell.picture.is_some()) {
-        return Vec::new();
-    }
-    let place = |(r, c, rect): (usize, usize, Rect)| {
+    let place = |(r, c, room): (usize, usize, Rect)| {
         let cell = t.cell(r, c)?;
         let picture = cell.picture.as_ref()?;
-        Some((picture.media?, picture_rect(cell, picture.aspect, rect))).filter(|(_, at)| at.area() > 0.0)
+        Some((picture.media?, picture_rect(picture.aspect, room, cell.is_card()))).filter(|(_, at)| at.area() > 0.0)
     };
-    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
+    picture_boxes(rctx, t).into_iter().filter_map(place).collect()
 }
 
 /// Can a cell's text be left undrawn because it lands wholly outside the `target` (pixels)? Only

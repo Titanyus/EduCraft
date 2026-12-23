@@ -23,8 +23,8 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let body = match (&sh.kind, cell) {
         (ShapeKind::Shape, None) if let Some(sign) = &sh.sign_text => crate::cmd::sign_body::to_body(sign),
-        (ShapeKind::Table(t), Some((r, c))) if t.cell(r, c).is_some_and(|x| x.picture.is_some()) => {
-            return Err(bad("text.edit", "Dieses Feld nimmt nur ein Bild auf."));
+        (ShapeKind::Table(t), Some((r, c))) if t.cell(r, c).is_some_and(|x| !x.is_covered()) && !t.takes_text(r, c) => {
+            return Err(bad("text.edit", "Dieses Feld nimmt keinen Text auf."));
         }
         (ShapeKind::Table(_), Some(_)) if let Some(sign) = sh.sign_at(cell) => crate::cmd::sign_body::to_body(sign),
         (ShapeKind::Table(t), Some((r, c))) => t.cell(r, c).map(|x| x.text.clone()).ok_or_else(|| bad("text.edit", "no such cell"))?,
