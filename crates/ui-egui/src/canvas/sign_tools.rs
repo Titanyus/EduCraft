@@ -18,6 +18,8 @@ use crate::SlideApp;
 use crate::icons::Icon;
 
 const LOOKUP: &str = "educraft.sign-lookup";
+/// The width of the sign tools: two value fields side by side.
+const TOOLS_WIDTH: f32 = 188.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Target {
@@ -185,7 +187,7 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(210.0, 200.0);
+    let size = Vec2::new(210.0, 320.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
@@ -397,17 +399,23 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                ui.horizontal(|ui| {
+                let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+                ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
                         app.open_dialog("signText", json!({"shapeId": target.shape}));
                     }
                     if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(sign.framed).show(ui).clicked() {
                         change["framed"] = json!(!sign.framed);
                     }
-                    to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                    });
                 });
                 ui.separator();
+                crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
+                let size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
+                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
                     if let Some(percent) = setting.show(ui, &mut live) {
@@ -415,15 +423,14 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     }
                 };
                 ui.horizontal(|ui| {
-                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", sign.picture_scale, 25.0, 10.0);
-                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
-                });
-                ui.horizontal(|ui| {
                     percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", sign.word_spacing, 0.0, 10.0);
                     percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", sign.line_spacing, 0.0, 10.0);
                 });
-                let size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", sign.picture_scale, 25.0, 10.0);
+                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                });
                 if sign.framed {
                     ui.separator();
                     ui.horizontal(|ui| {

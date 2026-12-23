@@ -24,6 +24,9 @@ use serde_json::{Value, json};
 use crate::SlideApp;
 use crate::state::Brightness;
 
+/// The page with the folders the app reads from, a group for each kind.
+pub(crate) const FOLDERS_PAGE: &str = "folders";
+
 /// The settings restored together when Preferences is cancelled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +52,8 @@ pub(crate) struct PrefDraft {
     language: String,
     sign_library: String,
     sign_alphabet: String,
+    /// Empty while the default folder is in use.
+    icon_library_folder: String,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
@@ -102,6 +107,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         language: app.ui.language.clone(),
         sign_library: app.ui.sign_library.clone().unwrap_or_default(),
         sign_alphabet: app.ui.sign_alphabet.clone(),
+        icon_library_folder: app.ui.icon_library_folder.clone().unwrap_or_default(),
     }
 }
 
@@ -123,6 +129,11 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
     }
     app.ui.sign_library = (!draft.sign_library.is_empty()).then(|| draft.sign_library.clone());
     app.ui.sign_alphabet.clone_from(&draft.sign_alphabet);
+    let icon_folder = (!draft.icon_library_folder.is_empty()).then(|| draft.icon_library_folder.clone());
+    if app.ui.icon_library_folder != icon_folder {
+        app.ui.icon_library_folder = icon_folder;
+        app.icon_library.scan_folder(app.ui.icon_library_folder.as_deref());
+    }
     let prefs = &mut app.session.prefs;
     macro_rules! assign {
         ($($field:ident),+ $(,)?) => {
@@ -267,6 +278,17 @@ struct PreferencesOk {
     agents: Option<craft::automation::agents::AgentSettings>,
 }
 
+/// What a button of the folders page asks of [`pump`], which holds the app.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FolderTask {
+    CheckSigns,
+    ScanIcons,
+}
+
+fn normalize_icon_folder(path: &str) -> Result<Option<String>, String> {
+    super::sign_text::normalize_folder(path, "Gib den Pfad zu einem vorhandenen Ordner ein.")
+}
+
 struct PreferencesDialog {
     state: PreferencesState,
     draft: PrefDraft,
@@ -275,6 +297,10 @@ struct PreferencesDialog {
     scale_shown: f64,
     autocorrect: Option<AutoCorrectForm>,
     actions: Vec<Value>,
+    folder_task: Option<FolderTask>,
+    default_icon_folder: String,
+    /// What the last read of the icon folder found.
+    icon_summary: String,
     /// The AI Integrations page, where agents may use the window.
     #[cfg(not(target_arch = "wasm32"))]
     agents: Option<AgentsPart>,
@@ -322,26 +348,37 @@ impl PreferencesModel for PreferencesDialog {
         );
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing];
-        if !cfg!(target_arch = "wasm32") {
-            page.groups.push(GroupSpec::new(
-                Some(tl!("Gebärdentext")),
-                vec![
-                    RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad"),
-                    RowSpec::new(
-                        "signAlphabet",
-                        tl!("Anfangsbuchstaben von Namen"),
-                        RowKind::choice(
-                            super::sign_text::alphabet(&d.sign_alphabet),
-                            vec![Entry::new("pms", tl!("PMS")), Entry::new("fingeralphabet", tl!("Fingeralphabet"))],
-                        ),
-                    )
-                    .pills(true)
-                    .keywords("Gebärden Namen Initialen PMS Fingeralphabet"),
-                ],
-            ));
-        }
-        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut pages = vec![page];
+        if !cfg!(target_arch = "wasm32") {
+            let mut folders = PageSpec::new(FOLDERS_PAGE, tl!("Verzeichnisse"), Vec::new()).resettable(false);
+            folders.groups = vec![
+                GroupSpec::new(
+                    Some(tl!("Gebärden")),
+                    vec![
+                        RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad"),
+                        RowSpec::new("signCheck", tl!("Bilder im Ordner"), RowKind::Custom).keywords("Gebärden Ordner prüfen"),
+                        RowSpec::new(
+                            "signAlphabet",
+                            tl!("Anfangsbuchstaben von Namen"),
+                            RowKind::choice(
+                                super::sign_text::alphabet(&d.sign_alphabet),
+                                vec![Entry::new("pms", tl!("PMS")), Entry::new("fingeralphabet", tl!("Fingeralphabet"))],
+                            ),
+                        )
+                        .pills(true)
+                        .keywords("Gebärden Namen Initialen PMS Fingeralphabet"),
+                    ],
+                ),
+                GroupSpec::new(
+                    Some(tl!("Icons")),
+                    vec![
+                        RowSpec::new("iconLibraryFolder", tl!("Icon-Ordner"), RowKind::Custom).keywords("Icon Bibliothek Pakete Ordner Pfad"),
+                        RowSpec::new("iconScan", tl!("Pakete im Ordner"), RowKind::Custom).keywords("Icon Ordner neu einlesen"),
+                    ],
+                ),
+            ];
+            pages.push(folders);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.agents.is_some() {
             let keywords = "agents AI MCP ArtCraft Launcher control port folders";
@@ -377,6 +414,38 @@ impl PreferencesModel for PreferencesDialog {
                     self.draft.sign_library = path.unwrap_or_default();
                 }
                 before != self.draft.sign_library
+            }
+            "signCheck" => {
+                let check = Button::new(tl!("Ordner prüfen")).icon(crate::icons::Icon::Check.id()).enabled(!self.draft.sign_library.is_empty());
+                if check.show(ui).clicks > 0 {
+                    self.folder_task = Some(FolderTask::CheckSigns);
+                }
+                false
+            }
+            "iconScan" => {
+                Row::new().show(ui, |ui, _| {
+                    if Button::new(tl!("Neu einlesen")).show(ui).clicks > 0 {
+                        self.folder_task = Some(FolderTask::ScanIcons);
+                    }
+                    craft::ui::display::Text::new(self.icon_summary.clone()).shade(craft::ui::display::Shade::Muted).show(ui);
+                });
+                false
+            }
+            "iconLibraryFolder" => {
+                let before = self.draft.icon_library_folder.clone();
+                let folder = if before.is_empty() { self.default_icon_folder.clone() } else { before.clone() };
+                let request = crate::panels::icon_library::folder_pick_request(Some(std::path::Path::new(&folder)));
+                let binding = Bind::given(folder).check(|value| match normalize_icon_folder(value) {
+                    Ok(_) => Validity::Ok,
+                    Err(error) => Validity::Refuse(Message::new(error)),
+                });
+                let shown = PathRow::new(tl!("Icon-Ordner"), binding).pick(request).show(ui);
+                if let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed())
+                    && let Ok(path) = normalize_icon_folder(path)
+                {
+                    self.draft.icon_library_folder = path.filter(|path| *path != self.default_icon_folder).unwrap_or_default();
+                }
+                before != self.draft.icon_library_folder
             }
             "uiScale" => {
                 let response = SliderField::new(tl!("Interface size"), Bind::bound(&mut self.scale_shown), 0.75..=1.75)
@@ -552,6 +621,9 @@ impl StackDialog for PreferencesDialog {
         } else if field == "signLibrary" {
             let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(super::sign_text::normalize_library_path(path)?.unwrap_or_default())
+        } else if field == "iconLibraryFolder" {
+            let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
+            json!(normalize_icon_folder(path)?.unwrap_or_default())
         } else {
             value
         };
@@ -564,8 +636,8 @@ impl StackDialog for PreferencesDialog {
     }
 }
 
-/// Opens Preferences, retaining an already-open transaction.
-pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _params: &Value) -> Result<Option<DialogId>, String> {
+/// Opens Preferences, on the page `params` names, retaining an already-open transaction.
+pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, params: &Value) -> Result<Option<DialogId>, String> {
     pump(app, ctx, host);
     if host.get_mut::<PreferencesDialog>().is_none() {
         let draft = of(app);
@@ -578,9 +650,15 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _pa
             draft,
             autocorrect: None,
             actions: Vec::new(),
+            folder_task: None,
+            default_icon_folder: app.icon_library.default_folder().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+            icon_summary: app.icon_library.folder_summary(),
             #[cfg(not(target_arch = "wasm32"))]
             agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
         });
+    }
+    if let (Some(page), Some(dialog)) = (params["page"].as_str(), host.get_mut::<PreferencesDialog>()) {
+        dialog.state.selected = page.to_owned();
     }
     Ok(Some(dialog_id("preferences")))
 }
@@ -598,7 +676,7 @@ pub(crate) fn open_autocorrect(app: &mut SlideApp, ctx: &Context, host: &mut Dia
 }
 
 /// Applies live settings and restores opening values for every external or window Cancel path.
-pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
+pub(crate) fn pump(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost) {
     for action in host.take_actions(dialog_id("preferences")) {
         match app.run("text.autocorrect", action) {
             Ok(reply) => {
@@ -612,6 +690,20 @@ pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
     let applied = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.applied.take());
     if let Some(draft) = applied {
         write(app, &draft);
+    }
+    // After the live settings, so a button acts on the folder the page shows.
+    let task = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.folder_task.take());
+    match task {
+        Some(FolderTask::CheckSigns) => {
+            if let Err(error) = super::sign_library_check::open(app, ctx, host, &Value::Null) {
+                app.set_status(error);
+            }
+        }
+        Some(FolderTask::ScanIcons) => app.icon_library.scan_folder(app.ui.icon_library_folder.as_deref()),
+        None => {}
+    }
+    if let Some(dialog) = host.get_mut::<PreferencesDialog>() {
+        dialog.icon_summary = app.icon_library.folder_summary();
     }
     #[cfg(not(target_arch = "wasm32"))]
     pump_agents(app, host);

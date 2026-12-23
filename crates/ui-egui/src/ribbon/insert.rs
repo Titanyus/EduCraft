@@ -20,34 +20,20 @@ use serde_json::json;
 use std::sync::OnceLock;
 
 pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    let desktop = !cfg!(target_arch = "wasm32");
     row.group(RibbonGroup::new("signs", tl!("Gebärdentext"), Icon::TextBox.id().into()), |ui| {
-        Button::command("app.convertSignText")
-            .label(tl!("Gebärdentext"))
-            .icon(Icon::TextBox.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(!cfg!(target_arch = "wasm32"))
-            .show(ui);
-        Button::command("arrange.frameSelection").label(tl!("Auswahl einrahmen")).icon(Icon::Shapes.id()).arrangement(Arrangement::Stacked).show(ui);
-        Button::command(CommandRef::with_params("app.dialog", json!({"id":"signLibrary"})))
-            .label(tl!("Gebärdenordner"))
-            .icon(Icon::Picture.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(!cfg!(target_arch = "wasm32"))
-            .show(ui);
-        Button::command(CommandRef::with_params("app.dialog", json!({"id":"signLibraryCheck"})))
-            .label(tl!("Ordner prüfen"))
-            .icon(Icon::Check.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(!cfg!(target_arch = "wasm32") && app.ui.sign_library.is_some())
-            .show(ui);
-        Button::command(CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})))
-            .label(tl!("Icon-Bibliothek"))
-            .icon(Icon::Picture.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(!cfg!(target_arch = "wasm32"))
-            .show(ui);
+        for (command, label, icon, on) in [
+            (CommandRef::new("app.convertSignText"), tl!("Gebärdentext"), Icon::TextBox, desktop),
+            (CommandRef::new("arrange.frameSelection"), tl!("Auswahl einrahmen"), Icon::SignFrame, true),
+            (CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})), tl!("Icon-Bibliothek"), Icon::Icons, desktop),
+        ] {
+            Button::command(command).label(label).icon(icon.id()).arrangement(Arrangement::Stacked).enabled(on).show(ui);
+        }
+        if desktop && app.ui.sign_library.is_none() {
+            let settings = CommandRef::with_params("app.dialog", json!({"id": "preferences", "page": crate::dialogs::preferences::FOLDERS_PAGE}));
+            Button::command(settings).label(tl!("Gebärdenordner festlegen")).icon(Icon::Warning.id()).arrangement(Arrangement::Stacked).show(ui);
+        }
     });
-    super::home::sign_typography(app, row);
 }
 
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {

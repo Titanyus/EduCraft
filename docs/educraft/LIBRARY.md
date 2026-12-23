@@ -73,7 +73,7 @@ Bilder am besten nach der Grundform benennen: `Blume.png` erscheint auch bei „
 
 ### Ordnerprüfung
 
-**Gebärden → Ordner prüfen** (`signtext.checkLibrary`) nennt die Bilder, die kein Text zeigen kann: beschädigte oder zu große Dateien, Dateinamen ohne Wort und längere Namen in den Buchstabenordnern `PMS` und `Fingeralphabet`.
+**Ordner prüfen** in den Einstellungen unter **Verzeichnisse → Gebärden** (`signtext.checkLibrary`) nennt die Bilder, die kein Text zeigen kann: beschädigte oder zu große Dateien, Dateinamen ohne Wort und längere Namen in den Buchstabenordnern `PMS` und `Fingeralphabet`.
 
 ## 5. Einheitliche Illustrationen als separates Projekt
 

@@ -2,15 +2,15 @@
 
 use craft::font_manager::picker::{FontPicker, FontPickerKind, HostFontGroup, NameClick};
 use craft::menu::ribbon::{RibbonGroup, RibbonRow};
-use craft::ui::buttons::{Arrangement, Button, IconButton, PopupMark, SplitButton, SplitMenu, ToggleButton};
-use craft::ui::contract::{Bind, Entry, Gap, PopupKind, Props, Show, ShowContainer, TooltipSpec, Trigger};
+use craft::ui::buttons::{Arrangement, Button, ControlPlace, IconButton, PopupMark, SplitButton, SplitMenu, ToggleButton};
+use craft::ui::contract::{Bind, Entry, Gap, PopupKind, Props, Show, ShowContainer, Sizing, TooltipSpec, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
 use craft::ui::display::Divider;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::primitives::{IconMark, IconSpec};
 use craft::ui::runtime::commands::{self, CommandRef};
-use craft::ui::runtime::env::{Env, Word};
+use craft::ui::runtime::env::{Env, Overrides, Word, with_env};
 use craft::ui::style::DataColor;
 use craft::ui::text::{NumberField, NumberPick, PresetClick};
 use egui::{Color32, Ui};
@@ -141,41 +141,59 @@ fn slides(app: &mut SlideApp, ui: &mut Ui) {
     });
 }
 
-fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value, signs: bool) {
+/// The font family list of the ribbon, or of the sign tools where it fills their width.
+fn font_family(app: &mut SlideApp, ui: &mut Ui, state: &Value, signs: bool) {
     let label = |key, german| if signs { german } else { tl!(key) };
+    let family = state["font"].as_str().unwrap_or_default().to_owned();
+    let theme = fonts::theme_font_rows(app);
+    let groups = [HostFontGroup::new(None, &theme)];
+    let actions = [Word::plain(label("Rescan Installed Fonts", "Installierte Schriftarten neu einlesen")).into()];
+    let mut picker = FontPicker::new(Word::plain(label("Font", "Schriftart")), Bind::given(family), fonts::catalog())
+        .kind(FontPickerKind::Plain)
+        .name_click(NameClick::OpensList)
+        .host(&groups)
+        .actions(&actions)
+        .enabled(commands::resolve(ui.ctx(), "format.font").enabled);
+    if signs {
+        picker = picker.sizing(Sizing::FillWidth);
+    }
+    let picked = picker.show(ui);
+    if let Some(family) = picked.host_picked.as_ref().or(picked.picked.as_ref()).or_else(|| picked.edit.events.committed()) {
+        let _ = app.run("format.font", json!({"family": family}));
+    }
+    // Actions have their own index: action 0 is Rescan even with two theme faces and many families.
+    if picked.action == Some(0) {
+        let _ = app.run("font.rescan", json!({}));
+    }
+}
+
+fn font_styles(ui: &mut Ui, signs: bool) {
+    for (command, name, german, icon) in [
+        ("format.bold", "Bold", "Fett", Icon::Bold),
+        ("format.italic", "Italic", "Kursiv", Icon::Italic),
+        ("format.underline", "Underline", "Unterstrichen", Icon::Underline),
+        ("format.strikethrough", "Strikethrough", "Durchgestrichen", Icon::Strikethrough),
+        ("format.superscript", "Superscript", "Hochgestellt", Icon::Superscript),
+        ("format.subscript", "Subscript", "Tiefgestellt", Icon::Subscript),
+    ] {
+        let name = if signs { german } else { tl!(name) };
+        ToggleButton::command(CommandRef::new(command)).label(Word::plain(name)).icon(icon.id()).icon_only().show(ui);
+    }
+}
+
+fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
     Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
         Row::new().gap(Gap::Tight).show(ui, |ui, _| {
-            let family = state["font"].as_str().unwrap_or_default().to_owned();
-            let theme = fonts::theme_font_rows(app);
-            let groups = [HostFontGroup::new(None, &theme)];
-            let actions = [Word::plain(label("Rescan Installed Fonts", "Installierte Schriftarten neu einlesen")).into()];
-            let picked = FontPicker::new(Word::plain(label("Font", "Schriftart")), Bind::given(family), fonts::catalog())
-                .kind(FontPickerKind::Plain)
-                .name_click(NameClick::OpensList)
-                .host(&groups)
-                .actions(&actions)
-                .enabled(commands::resolve(ui.ctx(), "format.font").enabled)
-                .show(ui);
-            if let Some(family) = picked.host_picked.as_ref().or(picked.picked.as_ref()).or_else(|| picked.edit.events.committed()) {
-                let _ = app.run("format.font", json!({"family": family}));
-            }
-            // Actions have their own index: action 0 is Rescan even with two theme faces and many families.
-            if picked.action == Some(0) {
-                let _ = app.run("font.rescan", json!({}));
-            }
+            font_family(app, ui, state, false);
             let presets: Vec<_> =
                 deckcraft_engine::cmd::format::SIZES.iter().map(|size| Entry::new(NumberPick::Number(*size), size.to_string())).collect();
-            let size = NumberField::new(Word::plain(label("Font size", "Schriftgröße")), Bind::given(state["size"].as_f64()))
+            let size = NumberField::new(Word::plain(tl!("Font size")), Bind::given(state["size"].as_f64()))
                 .presets(&presets)
                 .preset_click(PresetClick::OpensList)
                 .enabled(commands::resolve(ui.ctx(), "format.size").enabled)
                 .show(ui);
             if let Some(Some(size)) = size.events.committed() {
                 let _ = app.run("format.size", json!({"size": size}));
-            }
-            if signs {
-                IconButton::command(Icon::ClearFormatting.id(), "format.clear").label(Word::plain("Formatierung löschen")).show(ui);
-                return;
             }
             for (command, label, icon) in [
                 ("format.grow", "Increase Font Size", Icon::FontGrow),
@@ -186,21 +204,7 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value, signs: bool) {
             }
         });
         Row::new().gap(Gap::None).show(ui, |ui, _| {
-            for (command, name, german, icon) in [
-                ("format.bold", "Bold", "Fett", Icon::Bold),
-                ("format.italic", "Italic", "Kursiv", Icon::Italic),
-                ("format.underline", "Underline", "Unterstrichen", Icon::Underline),
-                ("format.strikethrough", "Strikethrough", "Durchgestrichen", Icon::Strikethrough),
-                ("format.superscript", "Superscript", "Hochgestellt", Icon::Superscript),
-                ("format.subscript", "Subscript", "Tiefgestellt", Icon::Subscript),
-            ] {
-                ToggleButton::command(CommandRef::new(command)).label(Word::plain(label(name, german))).icon(icon.id()).icon_only().show(ui);
-            }
-            if signs {
-                text_color(app, ui, TextColor::Highlight, true);
-                text_color(app, ui, TextColor::Font, true);
-                return;
-            }
+            font_styles(ui, false);
             let spacing = IconButton::new(Icon::CharSpacing.id())
                 .label(Word::plain(tl!("Character Spacing")))
                 .popup(PopupKind::Menu)
@@ -489,12 +493,25 @@ fn take_text_colors(app: &mut SlideApp) {
     }
 }
 
-pub(super) fn sign_typography(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+/// The text functions as they stand in the sign tools, `width` points wide.
+pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32) {
     take_text_colors(app);
     let state = fmt_state(app);
-    row.group(RibbonGroup::new("signTypography", "Schrift", Icon::Fonts.id().into()), |ui| font(app, ui, &state, true));
-    row.group(RibbonGroup::new("signAlignment", "Ausrichtung", Icon::AlignLeft.id().into()), |ui| {
-        Row::new().gap(Gap::None).show(ui, |ui, _| alignment(ui, true));
+    ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| font_family(app, ui, &state, true));
+    Row::new().gap(Gap::None).show(ui, |ui, _| {
+        font_styles(ui, true);
+        IconButton::command(Icon::ClearFormatting.id(), "format.clear").label(Word::plain("Formatierung löschen")).show(ui);
+    });
+    // The colour buttons take the ribbon's flat face, so they match the toggles beside them.
+    let ribbon_face = |overrides: &mut Overrides| {
+        overrides.values.set(ControlPlace::Ribbon);
+    };
+    with_env(ui, ribbon_face, |ui| {
+        Row::new().gap(Gap::None).show(ui, |ui, _| {
+            alignment(ui, true);
+            text_color(app, ui, TextColor::Highlight, true);
+            text_color(app, ui, TextColor::Font, true);
+        });
     });
 }
 
@@ -504,7 +521,7 @@ pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     let state = fmt_state(app);
     row.group(RibbonGroup::new("home.clipboard", Word::plain(tl!("Clipboard")), Icon::Paste.id().into()), |ui| clipboard(app, ui));
     row.group(RibbonGroup::new("home.slides", Word::plain(tl!("Slides")), Icon::NewSlide.id().into()), |ui| slides(app, ui));
-    row.group(RibbonGroup::new("home.font", Word::plain(tl!("Font")), Icon::Fonts.id().into()), |ui| font(app, ui, &state, false));
+    row.group(RibbonGroup::new("home.font", Word::plain(tl!("Font")), Icon::Fonts.id().into()), |ui| font(app, ui, &state));
     row.group(RibbonGroup::new("home.paragraph", Word::plain(tl!("Paragraph")), Icon::AlignLeft.id().into()), |ui| paragraph(app, ui));
     row.group(RibbonGroup::new("home.picture", Word::plain(tl!("Picture")), Icon::Picture.id().into()), |ui| {
         Button::command("app.insertPictureDialog")

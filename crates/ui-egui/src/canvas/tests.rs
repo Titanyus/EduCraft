@@ -225,12 +225,11 @@ fn click(harness: &mut Harness<'static, SlideApp>, p: Pos2) {
 }
 
 #[test]
-fn sign_ribbon_formats_the_selected_native_object() {
+fn sign_tools_format_the_selected_native_object() {
     let mut s = Session::with_new();
     s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();
     let mut h = crate::test_harness::harness(s, Services::default());
-    h.state_mut().ui.tab = "Gebärden".into();
-    h.run_steps(4);
+    h.run_steps(5);
     for label in ["Fett", "Zentriert"] {
         h.get_by_label(label).click();
         h.run_steps(3);
@@ -238,6 +237,21 @@ fn sign_ribbon_formats_the_selected_native_object() {
     let state = h.state_mut().run("format.state", json!({})).unwrap();
     assert_eq!(state["bold"], true);
     assert_eq!(state["align"], "ctr");
+}
+
+#[test]
+fn the_sign_tab_leads_to_the_folder_settings_until_a_folder_is_set() {
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_label("Gebärdenordner festlegen").click();
+    h.run_steps(4);
+    assert!(h.query_all_by_label("Icon-Ordner").next().is_some(), "the settings open on the folders");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    h.state_mut().ui.sign_library = Some(std::env::temp_dir().to_string_lossy().into_owned());
+    h.run_steps(4);
+    assert!(h.query_by_label("Gebärdenordner festlegen").is_none());
 }
 
 #[test]
