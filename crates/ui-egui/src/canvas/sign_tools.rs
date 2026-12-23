@@ -750,7 +750,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     }
                     let name = format!("+ {}", tl!("Weitere Gebärde daneben"));
                     let button = ui.add(egui::Button::new(&name).selected(popup.add));
-                    button.widget_info(|| WidgetInfo::selected(egui::WidgetType::Button, true, popup.add, &name));
+                    button.widget_info(|| WidgetInfo::selected(Role::Button, true, popup.add, &name));
                     if button.clicked() {
                         popup.add = !popup.add;
                     }
