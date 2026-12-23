@@ -3,7 +3,7 @@ use std::ops::Range;
 use craft::behavior::EditEvent;
 use craft::ui::buttons::IconButton;
 use craft::ui::canvas::CanvasSpace;
-use craft::ui::contract::{Bind, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
+use craft::ui::contract::{Bind, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{UnitKind, Word};
@@ -185,7 +185,7 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(262.0, 200.0);
+    let size = Vec2::new(210.0, 200.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
@@ -305,8 +305,8 @@ impl Setting {
     /// The value typed, stepped or dragged to. While the pointer drags, `live` is set and every value counts.
     fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
         let name = Word::plain(crate::i18n::t(self.label));
-        let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name);
-        let shown = ui.allocate_ui(Vec2::new(116.0, 24.0), |ui| {
+        let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name).layout(FieldLayout::Inside);
+        let shown = ui.allocate_ui(Vec2::new(90.0, 24.0), |ui| {
             Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
                 NumberField::new(name, Bind::given(Some(self.value)))
                     .range(self.range.clone())

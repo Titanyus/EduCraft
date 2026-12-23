@@ -95,5 +95,5 @@ Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen
 - „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.
 - Bilder und Text stehen senkrecht mittig im Objekt, auch in einem größer gezogenen Rahmen. Der Eckradius des Rahmens bleibt bei jeder Rahmengröße gleich (Standard 12 pt) und lässt sich in der Werkzeugpalette einstellen (`cornerRadius`).
 - Die Linienstärke des Rahmens steht neben dem Eckradius (`frameWidth`) und geht mit nach PowerPoint.
-- Die Werkzeugpalette zeigt Symbole statt Beschriftungen, der Name erscheint beim Zeigen. Werte ändern sich durch Tippen, mit den Pfeilen oder durch Ziehen mit der Maus auf Symbol oder Feld. Die Folie folgt sofort, ein Zug ist ein Schritt für „Rückgängig“.
+- Die Werkzeugpalette zeigt Symbole statt Beschriftungen, bei Werten im Zahlenfeld, der Name erscheint beim Zeigen. Werte ändern sich durch Tippen, mit den Pfeilen oder durch Ziehen mit der Maus auf Symbol oder Feld. Die Folie folgt sofort, ein Zug ist ein Schritt für „Rückgängig“.
 - **Gebärden → Gebärdentext** ohne markiertes Textfeld legt einen leeren Gebärdentext mit Cursor an, ein leeres Textfeld wird dazu umgewandelt. Die Bilder erscheinen beim Tippen.
