@@ -165,6 +165,10 @@ icons! {
     InkToText => "ink-to-text",
     /// A sign picture turning into a letter (sign text back to a text box).
     SignToText => "sign-to-text",
+    SignPictureGap => "sign-picture-gap",
+    SignFrame => "sign-frame",
+    CornerRadius => "corner-radius",
+    LineWeight => "line-weight",
     InkToMath => "ink-to-math",
     Ruler => "ruler",
     // Design
