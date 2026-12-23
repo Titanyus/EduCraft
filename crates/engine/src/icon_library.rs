@@ -1,14 +1,14 @@
 //! Read-only import of WCAP 2.0 image resources, based on the user-supplied sample archive.
-//! Images remain local and are read on demand. No package entries are extracted to disk.
+//! Loading a package reads only its directory and metadata, so a folder of many gigabytes can be
+//! searched as a whole. Pictures stay in the package and are read one at a time when needed.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Cursor, Read};
+use std::io::{Read, Seek};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
-pub const MAX_PACKAGE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_XML_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 40_000;
@@ -42,22 +42,71 @@ pub struct Icon {
     pub description: String,
     pub keywords: String,
     pub variants: BTreeMap<Variant, String>,
+    /// Everything a search looks at, in lower case.
+    #[serde(skip)]
+    search_text: String,
 }
 
 impl Icon {
-    pub fn matches(&self, query: &str) -> bool {
-        let haystack = format!("{} {} {} {}", self.name, self.category, self.keywords, self.description).to_lowercase();
-        query.split_whitespace().all(|word| haystack.contains(&word.to_lowercase()))
+    /// The picture file at `path` as an icon of its own.
+    pub fn from_image(path: &str, category: &str) -> Self {
+        let mut icon = Self {
+            id: path.to_owned(),
+            category: category.to_owned(),
+            name: stem(path),
+            description: String::new(),
+            keywords: String::new(),
+            variants: [(Variant::Original, path.to_owned())].into(),
+            search_text: String::new(),
+        };
+        icon.index("");
+        icon
+    }
+
+    fn index(&mut self, package: &str) {
+        self.search_text = [&self.name, &self.category, &self.keywords, &self.description, package].join(" ").to_lowercase();
+    }
+}
+
+/// A search over icons: every word must occur in an icon's name, category, keywords, description or package title.
+pub struct Query {
+    text: String,
+}
+
+impl Query {
+    pub fn new(text: &str) -> Self {
+        Self { text: text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// How well `icon` fits, the best first; `None` when it does not match.
+    pub fn rank(&self, icon: &Icon) -> Option<u8> {
+        if !self.text.split(' ').all(|word| icon.search_text.contains(word)) {
+            return None;
+        }
+        let name = icon.name.to_lowercase();
+        Some(if name == self.text {
+            0
+        } else if name.starts_with(&self.text) {
+            1
+        } else if name.contains(&self.text) {
+            2
+        } else {
+            3
+        })
     }
 }
 
 pub struct Package {
-    archive: ZipArchive<Cursor<Vec<u8>>>,
+    path: String,
+    pub title: String,
     pub icons: Vec<Icon>,
-    pub byte_len: usize,
 }
 
-fn read_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str, limit: u64) -> Result<Vec<u8>, String> {
+fn read_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, limit: u64) -> Result<Vec<u8>, String> {
     let file = archive.by_name(name).map_err(|e| format!("{name} konnte nicht gelesen werden. {e}"))?;
     if file.size() > limit {
         return Err(format!("{name} überschreitet die zulässige Dateigröße."));
@@ -115,24 +164,47 @@ pub fn readable_image(name: &str, bytes: &[u8]) -> bool {
     }
 }
 
+type Archive = ZipArchive<std::io::BufReader<std::fs::File>>;
+
+fn open_archive(path: &str) -> Result<Archive, String> {
+    let file = crate::io::open_file(path)?;
+    ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| format!("Das WCAP-Archiv lässt sich nicht öffnen. {e}"))
+}
+
+/// The picture `entry` of the package at `path`.
+pub fn package_image(path: &str, entry: &str) -> Result<Vec<u8>, String> {
+    read_entry(&mut open_archive(path)?, entry, MAX_IMAGE_BYTES)
+}
+
+/// A small picture of `entry`. A `Previews` folder beside the package answers without decoding the full picture.
+pub fn package_thumbnail(path: &str, entry: &str) -> Result<image::RgbaImage, String> {
+    if let Some(preview) = package_preview(path, entry) {
+        return Ok(preview);
+    }
+    thumbnail(&package_image(path, entry)?).ok_or_else(|| format!("{entry} konnte nicht gelesen werden."))
+}
+
+fn package_preview(path: &str, entry: &str) -> Option<image::RgbaImage> {
+    let path = Path::new(path);
+    let archive = path.parent()?.join("Previews").join(format!("{}-preview", path.file_name()?.to_str()?));
+    let entry = Path::new(entry).with_extension("jpg");
+    thumbnail(&package_image(archive.to_str()?, entry.to_str()?.replace('\\', "/").as_str()).ok()?)
+}
+
+/// The German title in a package manifest, else the first one there is.
+fn title(manifest: &deckcraft_pptx::XmlEl) -> Option<String> {
+    let german = manifest.children_named("description").filter(|description| description.attr("langCode") == Some("de"));
+    german.chain(manifest.children_named("description")).find_map(|description| {
+        let title = description.child("shortTitle").or_else(|| description.child("title"))?.text();
+        let title = title.trim();
+        (!title.is_empty()).then(|| title.to_owned())
+    })
+}
+
 impl Package {
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The icons of the package at `path`, without their pictures. A package may hold none (fonts or stories only).
     pub fn load(path: &str) -> Result<Self, String> {
-        let bytes = crate::io::read_file_limited(path, MAX_PACKAGE_BYTES, "Das WCAP-Paket ist größer als 128 MiB.")?;
-        Self::open(bytes)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn load(_: &str) -> Result<Self, String> {
-        Err("Opening a local WCAP path requires the desktop app".into())
-    }
-
-    pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
-        let byte_len = bytes.len();
-        if byte_len as u64 > MAX_PACKAGE_BYTES {
-            return Err("Das WCAP-Paket ist größer als 128 MiB.".into());
-        }
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Das WCAP-Archiv lässt sich nicht öffnen. {e}"))?;
+        let mut archive = open_archive(path)?;
         if archive.len() > MAX_ENTRIES {
             return Err("Das WCAP-Paket enthält zu viele Einträge.".into());
         }
@@ -167,13 +239,16 @@ impl Package {
                 description: String::new(),
                 keywords: String::new(),
                 variants: BTreeMap::new(),
+                search_text: String::new(),
             });
             icon.variants.insert(variant, name.to_owned());
         }
         let manifest = read_entry(&mut archive, "asset.xml", MAX_XML_BYTES)?;
-        if !deckcraft_pptx::parse_xml(&manifest).map_err(|e| e.to_string())?.root.is("assetPackage") {
+        let manifest = deckcraft_pptx::parse_xml(&manifest).map_err(|e| e.to_string())?.root;
+        if !manifest.is("assetPackage") {
             return Err("Das WCAP-Paket enthält kein gültiges Manifest.".into());
         }
+        let title = title(&manifest).unwrap_or_else(|| stem(path));
         let mut icons = Vec::new();
         for (dir, mut items) in by_category {
             let xml = [format!("{dir}/category_v2.xml"), format!("{dir}/category.xml")].into_iter().find(|name| names.contains(name));
@@ -203,18 +278,18 @@ impl Package {
             }
             icons.extend(items.into_values());
         }
-        if icons.is_empty() {
-            return Err("Das WCAP-Paket enthält keine unterstützten Icons.".into());
+        for icon in &mut icons {
+            icon.index(&title);
         }
         icons.sort_by(|a, b| (&a.category, a.name.to_lowercase(), &a.id).cmp(&(&b.category, b.name.to_lowercase(), &b.id)));
-        Ok(Self { archive, icons, byte_len })
+        Ok(Self { path: path.to_owned(), title, icons })
     }
 
-    pub fn image(&mut self, index: usize, variant: Variant) -> Result<(String, Vec<u8>), String> {
-        let path = self.icons.get(index).and_then(|icon| icon.variants.get(&variant)).ok_or("Dieses Icon ist in dieser Variante nicht verfügbar.")?;
-        let bytes = read_entry(&mut self.archive, path, MAX_IMAGE_BYTES)?;
-        let name = path.rsplit('/').next().unwrap_or(path).to_owned();
-        Ok((name, bytes))
+    pub fn image(&self, index: usize, variant: Variant) -> Result<(String, Vec<u8>), String> {
+        let entry =
+            self.icons.get(index).and_then(|icon| icon.variants.get(&variant)).ok_or("Dieses Icon ist in dieser Variante nicht verfügbar.")?;
+        let name = entry.rsplit('/').next().unwrap_or(entry).to_owned();
+        Ok((name, package_image(&self.path, entry)?))
     }
 }
 
@@ -232,33 +307,81 @@ pub fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     Some(image::DynamicImage::ImageRgba8(deckcraft_render::decode_image(bytes)?).thumbnail(80, 80).into_rgba8())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    struct TestFolder(std::path::PathBuf);
+
+    impl TestFolder {
+        fn new(name: &str) -> std::io::Result<Self> {
+            let folder = std::env::temp_dir().join(format!("educraft-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(folder.join("Previews"))?;
+            Ok(Self(folder))
+        }
+
+        fn archive(&self, name: &str, entries: &[(&str, &[u8])]) -> Result<String, Box<dyn std::error::Error>> {
+            let path = self.0.join(name);
+            let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+            for (entry, data) in entries {
+                archive.start_file(*entry, SimpleFileOptions::default())?;
+                archive.write_all(data)?;
+            }
+            archive.finish()?;
+            Ok(path.to_str().ok_or("expected a Unicode temp directory")?.to_owned())
+        }
+    }
+
+    impl Drop for TestFolder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn picture(color: [u8; 4]) -> Vec<u8> {
+        deckcraft_render::Image { width: 2, height: 2, pixels: color.repeat(4) }.to_png()
+    }
+
     #[test]
-    fn icon_package_searches_metadata_and_groups_present_variants() -> Result<(), String> {
-        let png = deckcraft_render::Image { width: 2, height: 2, pixels: [19, 50, 182, 255].repeat(4) }.to_png();
-        let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        for (path, data) in [
-            ("asset.xml", b"<assetPackage/>".as_slice()),
-            ("resources/nature/category_v2.xml", br#"<category name_de="Natur"><cliparts><clipart file="cloud.png" name_de="Wolke" tags_de="Wetter" description_de="Blauer Himmel"/><clipart file="missing.png" name_de="Fehlt"/></cliparts></category>"#),
+    fn icon_package_searches_metadata_and_groups_present_variants() -> TestResult {
+        let folder = TestFolder::new("icon-metadata")?;
+        let png = picture([19, 50, 182, 255]);
+        let path = folder.archive("7.wcap", &[
+            ("asset.xml", br#"<assetPackage><description langCode="en"><shortTitle>Weather</shortTitle></description><description langCode="de"><shortTitle>Das Wetter</shortTitle></description></assetPackage>"#),
+            ("resources/nature/category_v2.xml", br#"<category name_de="Natur"><cliparts><clipart file="cloud.png" name_de="Wolke" tags_de="Regen" description_de="Blauer Himmel"/><clipart file="missing.png" name_de="Fehlt"/></cliparts></category>"#),
             ("resources/nature/colored/cloud.png", &png),
             ("resources/nature/contour/cloud.png", &png),
-        ] {
-            archive.start_file(path, SimpleFileOptions::default()).map_err(|error| error.to_string())?;
-            archive.write_all(data).map_err(|error| error.to_string())?;
-        }
-        let bytes = archive.finish().map_err(|error| error.to_string())?.into_inner();
-        let mut package = Package::open(bytes)?;
+        ])?;
+        let package = Package::load(&path)?;
+        assert_eq!(package.title, "Das Wetter");
         assert_eq!(package.icons.len(), 1);
-        assert!(package.icons[0].matches("NATUR wetter himmel"));
-        assert!(package.icons[0].variants.contains_key(&Variant::Color));
-        assert!(package.icons[0].variants.contains_key(&Variant::Outline));
+        let icon = &package.icons[0];
+        assert!(Query::new("NATUR wetter himmel").rank(icon).is_some());
+        assert!(Query::new("wolke schnee").rank(icon).is_none());
+        assert!(Query::new("wolke").rank(icon) < Query::new("regen").rank(icon), "a name beats a keyword");
+        assert!(icon.variants.contains_key(&Variant::Color));
+        assert!(icon.variants.contains_key(&Variant::Outline));
         assert!(package.image(0, Variant::BlackWhite).is_err());
         assert_eq!(package.image(0, Variant::Outline)?.1, png);
+        Ok(())
+    }
+
+    #[test]
+    fn thumbnails_come_from_the_previews_folder_and_fall_back_to_the_picture() -> TestResult {
+        let folder = TestFolder::new("icon-previews")?;
+        let entry = "resources/nature/colored/cloud.png";
+        let (full, small) = ([19, 50, 182, 255], [200, 30, 20, 255]);
+        let path = folder.archive("7.wcap", &[(entry, &picture(full))])?;
+        let shown = || package_thumbnail(&path, entry).map(|image| image.get_pixel(0, 0).0);
+        assert_eq!(shown()?, full, "no preview archive");
+        folder.archive("Previews/7.wcap-preview", &[("resources/nature/colored/cloud.jpg", &picture(small))])?;
+        assert_eq!(shown()?, small);
+        folder.archive("Previews/7.wcap-preview", &[("resources/nature/colored/sun.jpg", &picture(small))])?;
+        assert_eq!(shown()?, full, "a preview archive without this picture");
         Ok(())
     }
 }
