@@ -25,6 +25,11 @@ list (author, source, license) is in ATTRIBUTION.md.
   WenKai Lite 1.530 under OFL-1.1; its OFL text ships with release packages, and the exact font
   and licence files are retained in craft-fonts with the LXGW Reserved Font Names. That face is
   not in the web payload.
+- German word forms in crates/engine/data/german-forms.txt, taken and reduced from the inflection
+  tables of the German Wiktionary (https://de.wiktionary.org, dump of 2026-12-01), by its
+  contributors. Creative Commons Attribution-ShareAlike 4.0 International,
+  https://creativecommons.org/licenses/by-sa/4.0/. The list is a changed version and stays under
+  that licence.
 - Lucide icon paths embedded in crates/engine/src/icon_data.rs (Insert › Icons), release 1.56.0,
   commit 440a1e1dfb1e712505308da46bead3c28b1f1398, https://github.com/lucide-icons/lucide.
   ISC License, Copyright (c) 2026 Lucide Icons and Contributors. Icons Lucide derives from Feather

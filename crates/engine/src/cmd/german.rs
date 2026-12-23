@@ -3,17 +3,51 @@ use std::collections::{BTreeSet, HashMap};
 
 type Analyses = HashMap<String, BTreeSet<String>>;
 
+/// `form lemma…` lines in byte order: the forms the rules below would miss or mistake.
+/// Written by `data/make_german_forms.py` from German Wiktionary (CC BY-SA 4.0).
+const FORMS: &str = include_str!("../../data/german-forms.txt");
+
 pub(super) fn lemmas(words: impl Iterator<Item = String>) -> Analyses {
     let words: BTreeSet<_> = words.filter(|w| w.len() <= 96 && w.chars().all(char::is_alphabetic)).collect();
-    let mut result = Analyses::new();
-    #[cfg(not(target_arch = "wasm32"))]
-    if !words.is_empty() && crate::file_access::current().is_none() {
-        analyze(&words, &mut result);
+    words.into_iter().map(|word| (word.clone(), candidates(&word, |form| listed(FORMS, form)))).collect()
+}
+
+/// What the list says about `word`; without an entry, the rules and the listed forms it extends.
+fn candidates<'a>(word: &str, listed: impl Fn(&str) -> Option<&'a str>) -> BTreeSet<String> {
+    if let Some(lemmas) = listed(word) {
+        return lemmas.split(' ').map(str::to_owned).collect();
     }
-    for word in words {
-        result.entry(word.clone()).or_insert_with(|| regular_forms(&word));
+    let mut forms = regular_forms(word);
+    // Endings of listed stems: größte, gegangene, gingen.
+    for ending in ["e", "en", "er", "es", "em", "n", "st", "t"] {
+        if let Some(lemmas) = word.strip_suffix(ending).filter(|s| s.chars().count() >= 3).and_then(&listed) {
+            forms.extend(lemmas.split(' ').map(str::to_owned));
+        }
     }
-    result
+    forms.remove(word);
+    forms
+}
+
+/// `text` with every umlaut as its plain vowel: how a noun or adjective may look before inflection.
+pub(super) fn without_umlauts(text: &str) -> String {
+    text.replace('ä', "a").replace('ö', "o").replace('ü', "u")
+}
+
+fn listed<'a>(list: &'a str, form: &str) -> Option<&'a str> {
+    let mut rest = list;
+    while !rest.is_empty() {
+        let middle = rest.floor_char_boundary(rest.len() / 2);
+        let start = rest[..middle].rfind('\n').map_or(0, |at| at + 1);
+        let (line, after) = rest[start..].split_once('\n').unwrap_or((&rest[start..], ""));
+        let (key, lemmas) = line.split_once(' ')?;
+        match key.cmp(form) {
+            // Git may check the list out with Windows line ends.
+            std::cmp::Ordering::Equal => return Some(lemmas.trim_end()),
+            std::cmp::Ordering::Less => rest = after,
+            std::cmp::Ordering::Greater => rest = &rest[..start],
+        }
+    }
+    None
 }
 
 fn regular_forms(word: &str) -> BTreeSet<String> {
@@ -22,7 +56,24 @@ fn regular_forms(word: &str) -> BTreeSet<String> {
     for ending in ["", "e", "en", "n", "er", "ern", "es", "em", "s"] {
         if let Some(stem) = word.strip_suffix(ending).filter(|s| s.chars().count() >= 3) {
             forms.insert(stem.into());
-            forms.insert(stem.replace('ä', "a").replace('ö', "o").replace('ü', "u"));
+            forms.insert(without_umlauts(stem));
+        }
+    }
+    // Comparisons and derived nouns: kleineres, schönsten, Lehrerinnen, Ergebnisse.
+    for ending in ["", "e", "en", "er", "es", "em"] {
+        let Some(compared) = word.strip_suffix(ending) else { continue };
+        for degree in ["er", "st", "est"] {
+            if let Some(stem) = compared.strip_suffix(degree).filter(|s| s.chars().count() >= 3) {
+                forms.insert(stem.into());
+                forms.insert(without_umlauts(stem));
+            }
+        }
+        if compared.ends_with("inn") || compared.ends_with("niss") {
+            forms.insert(compared[..compared.len() - 1].into());
+        }
+        // Verbs in -ieren have no ge-: repariertes.
+        if let Some(stem) = compared.strip_suffix("iert") {
+            forms.insert(format!("{stem}ieren"));
         }
     }
     // Weak verbs including dental stems and participles (arbeitet, kaufte, gespielt).
@@ -32,10 +83,13 @@ fn regular_forms(word: &str) -> BTreeSet<String> {
             if stem.ends_with("el") || stem.ends_with("er") {
                 forms.insert(format!("{stem}n"));
             }
-            if matches!(ending, "t" | "et")
-                && let Some(base) = stem.strip_prefix("ge").filter(|s| s.chars().count() >= 3)
-            {
-                forms.insert(format!("{base}en"));
+        }
+    }
+    // Participles, also as adjectives: gespielt, gespielte, gespielter.
+    if let Some(base) = word.strip_prefix("ge") {
+        for ending in ["t", "te", "ten", "ter", "tes", "tem", "et", "ete", "eten", "eter", "etes", "etem"] {
+            if let Some(stem) = base.strip_suffix(ending).filter(|s| s.chars().count() >= 3) {
+                forms.insert(format!("{stem}en"));
             }
         }
     }
@@ -43,46 +97,67 @@ fn regular_forms(word: &str) -> BTreeSet<String> {
     forms
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn analyze(words: &BTreeSet<String>, result: &mut Analyses) {
-    use std::{env, process::Command};
-    let Some(path) = env::var_os("PATH") else { return };
-    let executable = format!("dwdsmor{}", env::consts::EXE_SUFFIX);
-    let Some(program) = env::split_paths(&path).filter(|dir| dir.is_absolute()).map(|dir| dir.join(&executable)).find(|p| p.is_file()) else {
-        return;
-    };
-    // DWDSmor distinguishes capitalized nouns from verbs. Send both spellings in batches.
-    let mut batch = Vec::new();
-    let mut bytes = 0;
-    for word in words {
-        let Some(first) = word.chars().next() else { continue };
-        batch.push(word.clone());
-        batch.push(format!("{}{}", first.to_uppercase(), &word[first.len_utf8()..]));
-        bytes += word.len() * 2 + 4;
-        if bytes < 12000 && Some(word) != words.last() {
-            continue;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lemmas_of(word: &str) -> BTreeSet<String> {
+        lemmas(std::iter::once(word.to_owned())).remove(word).unwrap_or_default()
+    }
+
+    #[test]
+    fn finds_irregular_forms_and_their_endings() {
+        for (form, lemma) in [
+            ("ist", "sein"),
+            ("sind", "sein"),
+            ("gab", "geben"),
+            ("gingen", "gehen"),
+            ("geschriebenes", "schreiben"),
+            ("größten", "groß"),
+            ("besser", "gut"),
+            ("hohe", "hoch"),
+            ("viren", "virus"),
+            ("preise", "preis"),
+            ("anfängt", "anfangen"),
+            ("kaufte", "kaufen"),
+            ("häusern", "haus"),
+        ] {
+            assert!(lemmas_of(form).contains(lemma), "{form}: {:?}", lemmas_of(form));
         }
-        let mut command = Command::new(&program);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let Ok(output) = command.env("PYTHONUTF8", "1").args(["-q", "--"]).args(&batch).output() else { return };
-        if !output.status.success() {
-            return;
-        }
-        let Ok(table) = std::str::from_utf8(&output.stdout) else { return };
-        for row in table.lines().skip(1) {
-            let mut fields = row.split('\t').map(str::trim);
-            if let (Some(surface), Some(lemma)) = (fields.next(), fields.next())
-                && !lemma.is_empty()
-                && words.contains(&surface.to_lowercase())
-            {
-                result.entry(surface.to_lowercase()).or_default().insert(lemma.to_lowercase());
+    }
+
+    #[test]
+    fn the_list_may_have_windows_line_ends() {
+        let list = "gab geben\r\nging gehen\r\nist essen sein\r\n";
+        assert_eq!(["gab", "ging", "ist", "x"].map(|form| listed(list, form)), [Some("geben"), Some("gehen"), Some("essen sein"), None]);
+    }
+
+    #[test]
+    fn a_listed_form_leaves_out_the_wrong_guesses_of_the_rules() {
+        assert!(!lemmas_of("wäre").contains("ware"));
+        assert!(!lemmas_of("planeten").contains("planen"));
+        // Letters have forms of their own in the source: `des Es`.
+        assert!(lemmas_of("es").is_empty());
+    }
+
+    /// Keeps of all forms (see `data/make_german_forms.py`) those that need their own line.
+    #[test]
+    fn writes_the_list_when_asked() -> std::io::Result<()> {
+        let Some(source) = std::env::var_os("EDUCRAFT_GERMAN_FORMS") else { return Ok(()) };
+        let all = std::fs::read_to_string(source)?;
+        let mut entries: Vec<(&str, &str)> = all.lines().filter_map(|line| line.split_once(' ')).collect();
+        let known: BTreeSet<&str> = entries.iter().flat_map(|(_, lemmas)| lemmas.split(' ')).collect();
+        // Short forms first, because longer ones build on them.
+        entries.sort_by_key(|(form, _)| form.len());
+        let mut kept: HashMap<&str, &str> = HashMap::new();
+        for (form, lemmas) in entries {
+            let guessed = candidates(form, |form| kept.get(form).copied());
+            if !guessed.iter().map(String::as_str).filter(|lemma| known.contains(lemma)).eq(lemmas.split(' ')) {
+                kept.insert(form, lemmas);
             }
         }
-        batch.clear();
-        bytes = 0;
+        let mut lines: Vec<String> = kept.iter().map(|(form, lemmas)| format!("{form} {lemmas}\n")).collect();
+        lines.sort_by(|a, b| a.split(' ').next().cmp(&b.split(' ').next()));
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/data/german-forms.txt"), lines.concat())
     }
 }

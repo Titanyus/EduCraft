@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::sign_library::Alphabet;
-use super::{CommandSpec, bad, cmd, has_selection, has_slide, id_param, xfrm_of};
+use super::{CommandSpec, always, bad, cmd, has_selection, has_slide, id_param, xfrm_of};
 use crate::{Result, Session, Target};
 
 const CREATE: &str = "signtext.create";
@@ -55,6 +55,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         cmd!(query "signtext.inspect", "Gebärdentext prüfen", [], None, "{id?} → original text, picture annotations and layout options", has_selection, inspect),
         cmd!(query "signtext.alternatives", "Alternative Gebärden suchen", [], None,
             "{id?, start, end, library, alphabet?} → possible images for a word or phrase", has_selection, alternatives),
+        cmd!(query "signtext.checkLibrary", "Gebärdenordner prüfen", [], None,
+            "{library, alphabet?} → {pictures: count, problems: [{key, reason: unreadable, noWord or letterName}]}: pictures no text can show", always, check_library),
         cmd!(query "signtext.search", "Gebärden suchen", [], None,
             "{query, library, alphabet?, limit?: 1-16 (default 3)} → the best matching images of the whole folder, best first", has_slide, search),
         cmd!(
@@ -396,7 +398,6 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     shape.text = None;
     shape.text_box = false;
     shape.ph = None;
-    shape.fill = Some(Fill::None);
     shape.descr.clone_from(&sign.text);
     shape.sign_text = Some(sign);
 }
@@ -445,6 +446,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let mut shape = Shape {
         name: "Gebärdentext".into(),
+        fill: Some(Fill::None),
         xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(60.0), super::f64_param(p, "y").unwrap_or(60.0), 0.0, 0.0)),
         ..Default::default()
     };
@@ -693,6 +695,12 @@ fn search(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!(super::sign_library::search(std::path::Path::new(root), query, alphabet(p, command)?, limit)?))
 }
 
+fn check_library(_: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.checkLibrary";
+    let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
+    super::sign_library::check(std::path::Path::new(root), alphabet(p, command)?)
+}
+
 fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
     let command = "signtext.replaceSign";
     let id = selected(s, p, command)?;
@@ -844,6 +852,41 @@ mod tests {
     }
 
     #[test]
+    fn an_umlaut_of_the_word_decides_between_two_pictures() -> Result<()> {
+        let pictures = ["schon", "schön", "Mus", "müssen", "Wunsch", "wünschen", "Baum"].map(|name| format!("{name}.png"));
+        let library = TestLibrary::new("umlauts", &pictures.iter().map(String::as_str).zip(1..).collect::<Vec<_>>())?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Schöne Bäume müsst wünsche Wünsche schon"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let expected = [
+            ("Schöne", "schön.png", false),
+            ("Bäume", "Baum.png", false),
+            ("müsst", "müssen.png", true),
+            ("wünsche", "wünschen.png", true),
+            ("Wünsche", "Wunsch.png", true),
+            ("schon", "schon.png", false),
+        ];
+        assert_eq!(shown(&s)?, expected.map(|(text, picture, _)| word(text, picture)));
+        assert_eq!(sign(&s)?.annotations.iter().map(|a| a.ambiguous).collect::<Vec<_>>(), expected.map(|(_, _, ambiguous)| ambiguous));
+        Ok(())
+    }
+
+    #[test]
+    fn a_filled_shape_keeps_its_fill_under_the_sign_text() -> Result<()> {
+        let library = TestLibrary::new("filled", &[("Hund.png", 1)])?;
+        let mut s = Session::with_new();
+        let made = s.execute("shape.insert", &json!({"preset": "rect", "rect": [60, 60, 400, 100], "text": "Hund"}))?;
+        let id = id_param(&made, "id", CONVERT)?.ok_or_else(|| bad(CONVERT, "no id"))?;
+        let fill = |s: &Session| -> Result<Option<Fill>> { Ok(s.doc()?.shape(id).ok_or_else(|| bad(CONVERT, "no shape"))?.fill.clone()) };
+        let before = fill(&s)?;
+        s.execute(CONVERT, &json!({"library": library.0}))?;
+        assert_eq!(fill(&s)?, before);
+        s.execute(SET, &json!({"text": "Hund Hund"}))?;
+        assert_eq!(fill(&s)?, before);
+        Ok(())
+    }
+
+    #[test]
     fn a_damaged_picture_does_not_block_the_others() -> Result<()> {
         let library = TestLibrary::new("damaged", &[("Apfel2.png", 1), ("Brot.png", 2)])?;
         for file in ["Apfel1.png", "Haus.png"] {
@@ -853,6 +896,28 @@ mod tests {
         s.execute(CREATE, &json!({"text": "Haus Apfel Brot"}))?;
         s.execute(SET, &json!({"library": library.0}))?;
         assert_eq!(shown(&s)?, [word("Apfel", "Apfel2.png"), word("Brot", "Brot.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_folder_check_names_the_pictures_no_text_can_show() -> Result<()> {
+        let library = TestLibrary::new(
+            "check",
+            &[
+                ("Apfel.png", 1),
+                ("Apfel2.png", 2),
+                ("Guten Morgen.png", 3),
+                ("!!!.png", 4),
+                ("PMS/a.png", 5),
+                ("PMS/Anna.png", 6),
+                ("Fingeralphabet/a.png", 7),
+            ],
+        )?;
+        std::fs::write(library.0.join("Haus.png"), b"no picture").map_err(|e| bad(CONVERT, e.to_string()))?;
+        let result = Session::with_new().execute("signtext.checkLibrary", &json!({"library": library.0}))?;
+        let mut problems: Vec<_> = result["problems"].as_array().into_iter().flatten().map(|p| (p["key"].as_str(), p["reason"].as_str())).collect();
+        problems.sort_unstable();
+        assert_eq!(problems, [(Some("!!!.png"), Some("noWord")), (Some("Haus.png"), Some("unreadable")), (Some("PMS/Anna.png"), Some("letterName"))]);
         Ok(())
     }
 

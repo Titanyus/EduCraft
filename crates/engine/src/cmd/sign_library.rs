@@ -1,7 +1,7 @@
 //! Read-only lookup in a local sign-image collection.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use deckcraft_model::{Presentation, SignAnnotation, SignPicture, SignText};
@@ -294,6 +294,31 @@ impl Library {
     }
 }
 
+/// The pictures of the folder that no text can show, each with the reason: `unreadable`, `noWord`
+/// (the file name holds no word) or `letterName` (a longer name among the alphabet's letters).
+pub(super) fn check(root: &Path, alphabet: Alphabet) -> Result<Value> {
+    let library = Library::open(root, alphabet)?;
+    // Variants that lose to a better picture stay a click away, so they count as shown.
+    let words = library.variants.iter().filter(|(word, _)| signs::is_term(word)).map(|(_, pictures)| pictures);
+    let dictionary = library.dictionary();
+    let shown: HashSet<usize> = dictionary.values().chain(words).flatten().copied().collect();
+    let letters: HashSet<usize> = library.letters.values().flatten().copied().collect();
+    let mut problems = Vec::new();
+    for (index, path) in library.paths.iter().enumerate() {
+        let reason = if !read(path, MAX_IMAGE_BYTES).is_ok_and(|bytes| deckcraft_render::natural_size(&bytes).is_some()) {
+            "unreadable"
+        } else if shown.contains(&index) {
+            continue;
+        } else if letters.contains(&index) {
+            "letterName"
+        } else {
+            "noWord"
+        };
+        problems.push(json!({"key": library.relative(path), "reason": reason}));
+    }
+    Ok(json!({"pictures": library.paths.len(), "problems": problems}))
+}
+
 const MAX_ALTERNATIVES: usize = 16;
 
 /// The command answer for `paths`: name, preview and the key that replaceSign takes.
@@ -354,7 +379,7 @@ pub(super) fn search(root: &Path, query: &str, alphabet: Alphabet, limit: usize)
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let named = library.rules.get(&term(&query)).into_iter().flatten().copied().collect::<std::collections::HashSet<_>>();
+    let named = library.rules.get(&term(&query)).into_iter().flatten().copied().collect::<HashSet<_>>();
     let mut found: Vec<_> = library
         .paths
         .iter()
@@ -415,8 +440,9 @@ pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, al
         if sign.annotations.iter().any(|a| a.start < span.end && a.end > span.start) {
             continue;
         }
-        let mut found: Vec<usize> = span.candidates.iter().filter_map(|id| id.parse().ok()).collect();
-        found.sort_unstable();
+        let mut ranked: Vec<(bool, usize)> = span.candidates.iter().filter_map(|id| Some((!span.preferred.contains(id), id.parse().ok()?))).collect();
+        ranked.sort_unstable();
+        let found: Vec<usize> = ranked.into_iter().map(|(_, index)| index).collect();
         if !cached.contains_key(&found) {
             let picture = first_picture(doc, &library, &found, &mut total);
             cached.insert(found.clone(), picture);

@@ -218,3 +218,21 @@ fn options_cancel_keeps_a_saved_language_this_build_does_not_offer() {
     assert_eq!(h.state().ui.language, "it", "Esc restores the saved code");
     assert!(!crate::dialogs::open_keys(&h.ctx).iter().any(|key| key == "preferences"), "and the dialog closes");
 }
+
+#[test]
+fn the_sign_folder_check_lists_pictures_that_cannot_appear() {
+    let folder = std::env::temp_dir().join(format!("educraft-sign-check-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a test folder");
+    std::fs::write(folder.join("Haus.png"), b"no picture").expect("a damaged picture");
+    let mut h = harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = folder.to_str().map(str::to_owned);
+    h.state_mut().open_dialog("signLibraryCheck", json!({}));
+    h.run_steps(3);
+    let listed = h.query_all_by_label_contains("Haus.png").next().is_some();
+    let removed = std::fs::remove_dir_all(&folder);
+    assert!(listed, "the damaged picture is named");
+    assert!(removed.is_ok());
+    request(&mut h, "ui.dialog.cancel", json!({"dialog": "top"}));
+    h.run_steps(3);
+    assert!(!super::open_keys(&h.ctx).iter().any(|key| key == "signLibraryCheck"), "the dialog closes");
+}
