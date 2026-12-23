@@ -324,7 +324,7 @@ pub(super) fn delete_range(s: &mut Session, range: std::ops::Range<usize>, text:
     let t = st.selection.text.as_ref().ok_or_else(|| bad("text.replaceRange", "not editing text"))?;
     let body = body_of(st, t).ok_or_else(|| bad("text.replaceRange", "the text being edited is gone"))?;
     let c = st.composition.as_ref().ok_or_else(|| bad("text.replaceRange", "not composing"))?;
-    let start = super::flat_offset(body, c.start).ok_or_else(|| bad("text.replaceRange", "the composition is not in the text"))?;
+    let start = super::flat_offset(&body, c.start).ok_or_else(|| bad("text.replaceRange", "the composition is not in the text"))?;
     let end = start.saturating_add(c.len);
     let (before, after) = if text.is_empty() && range.end == start {
         (range.len(), 0)

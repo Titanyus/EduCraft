@@ -426,6 +426,12 @@ pub struct SignAnnotation {
     pub start: usize,
     pub end: usize,
     pub pictures: Vec<SignPicture>,
+    /// The library offered several signs and the first was used without anyone confirming it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ambiguous: bool,
+    /// The word stands without its pictures, and the library lookup leaves it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -131,6 +131,12 @@ pub fn text_frame(st: &DocState, t: &TextSel) -> Option<(deckcraft_text::TextLay
         let placed = cell_on_slide(st, t.shape, r, c)?;
         return Some((placed.layout, placed.to_slide));
     }
+    if let Some(sign) = &sh.sign_text {
+        let x = xfrm_of(&st.doc, &st.selection, sh);
+        let layout = deckcraft_render::sign_text::layout(&ctx, sign);
+        let content = x.affine() * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
+        return Some((deckcraft_render::sign_text::text_layout(sign, &layout), content));
+    }
     let body = sh.text.as_ref()?;
     let x = xfrm_of(&st.doc, &st.selection, sh);
     let tr = deckcraft_render::shape_geometry(sh, x.w, x.h).text_rect;
@@ -165,6 +171,12 @@ pub fn caret_line(st: &DocState, t: &TextSel) -> Option<(deckcraft_geom::Point, 
         return Some((placed.to_slide * deckcraft_geom::Point::new(cx, top), placed.to_slide * deckcraft_geom::Point::new(cx, bot)));
     }
     let sh = st.shape(t.shape)?;
+    if sh.sign_text.is_some() {
+        let (layout, m) = text_frame(st, t)?;
+        let aff = if t.at_line_end() { deckcraft_text::Affinity::Upstream } else { deckcraft_text::Affinity::Downstream };
+        let (x, top, bottom) = layout.caret_drawn(deckcraft_text::Pos { para: t.caret.0, ch: t.caret.1 }, aff)?;
+        return Some((m * Point::new(x, top), m * Point::new(x, bottom)));
+    }
     let ctx = ctx_for(&st.doc, &st.selection)?;
     let x = xfrm_of(&st.doc, &st.selection, sh);
     let geo = deckcraft_render::shape_geometry(sh, x.w, x.h);

@@ -48,7 +48,7 @@ fn find_frame(state: &DocState, target: &TextSel) -> Option<(TextLayout, Affine)
         _ => return None,
     }
     let body = text::body_of(state, target)?;
-    if !has_fixed_text(body) {
+    if !has_fixed_text(&body) {
         return None;
     }
     let (para, start) = target.anchor;

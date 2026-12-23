@@ -337,7 +337,7 @@ impl SlideApp {
                         }
                         self.open_dialog("signLibrary", json!({"shapeId": id}));
                     }
-                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Schreibe zuerst etwas ins Textfeld.").into()),
+                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Schreibe zuerst etwas ins Textfeld.")),
                     _ => return self.run("insert.textBox", json!({})),
                 }
             }

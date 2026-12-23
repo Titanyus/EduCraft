@@ -63,6 +63,7 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
             && let Some(folder) = app.ui.sign_library.as_deref().filter(|folder| std::path::Path::new(folder).is_dir())
         {
             params["library"] = json!(folder);
+            params["alphabet"] = json!(alphabet(&app.ui.sign_alphabet));
         }
         if sign.width != width {
             params["width"] = json!(width);
@@ -75,13 +76,30 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
     }
 }
 
+/// A saved alphabet name this build knows; anything else is the default.
+pub(crate) fn alphabet(name: &str) -> &'static str {
+    if name == "fingeralphabet" { "fingeralphabet" } else { "pms" }
+}
+
 impl SlideApp {
     pub(crate) fn convert_sign_text(&mut self, id: ShapeId, path: &str) -> Result<Value, String> {
-        let result = self.run("signtext.convert", json!({"id": id, "library": path}))?;
-        if result["unresolved"].as_array().is_some_and(|spans| !spans.is_empty()) {
-            self.set_status(crate::i18n::t_flat("Für einige Wörter fehlt eine eindeutige Gebärde. Sie bleiben als Text stehen.").to_string());
+        let result = self.run("signtext.convert", json!({"id": id, "library": path, "alphabet": alphabet(&self.ui.sign_alphabet)}))?;
+        let spans = result["unresolved"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if spans.iter().any(|span| span["ambiguous"] == true) {
+            self.set_status(crate::i18n::t_flat(
+                "Für einige Wörter passen mehrere Gebärden. Sie tragen ein Fragezeichen; klicke darauf, um zu wählen.",
+            ));
+        } else if !spans.is_empty() {
+            self.set_status(crate::i18n::t_flat("Für einige Wörter fehlt eine Gebärde. Sie bleiben als Text stehen."));
         }
         Ok(result)
+    }
+
+    /// `params` with the chosen sign folder and alphabet; `None` while no folder is chosen.
+    pub(crate) fn with_sign_library(&self, mut params: Value) -> Option<Value> {
+        params["library"] = json!(self.ui.sign_library.as_ref()?);
+        params["alphabet"] = json!(alphabet(&self.ui.sign_alphabet));
+        Some(params)
     }
 }
 

@@ -168,6 +168,7 @@ fn shape_items(app: &mut SlideApp, ui: &mut Ui) {
         MenuItem::command(CommandRef::with_params("app.dialog", json!({"id": "signText", "shapeId": shape.id})))
             .label(tl!("Gebärdentext bearbeiten…"))
             .show(ui);
+        MenuItem::command("signtext.toText").label(tl!("In normalen Text umwandeln")).show(ui);
     } else {
         MenuItem::command("text.edit").label(tl!("Edit Text")).show(ui);
         if !cfg!(target_arch = "wasm32")

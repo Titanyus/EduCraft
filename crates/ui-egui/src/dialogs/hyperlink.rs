@@ -93,7 +93,7 @@ pub(crate) fn current_link_of(st: Option<&deckcraft_engine::DocState>) -> Curren
         match deckcraft_engine::cmd::text::body_of(st, t) {
             Some(body) => {
                 let (a, b) = deckcraft_engine::cmd::text::format_range(st, t);
-                link_covering(body, a, b, &ids)
+                link_covering(&body, a, b, &ids)
             }
             None => CurrentLink::None,
         }

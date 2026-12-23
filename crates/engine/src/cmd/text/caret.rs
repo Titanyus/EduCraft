@@ -98,6 +98,7 @@ pub(super) fn delete_surrounding(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let t = st.selection.text.clone().ok_or_else(|| bad("text.deleteSurrounding", "not editing text"))?;
     let body = body_of(st, &t).ok_or_else(|| bad("text.deleteSurrounding", "the text being edited is gone"))?;
+    let body = body.as_ref();
     let comp = composition_range(body, st.composition.as_ref());
     // The ranges use the logical coordinates the editor publishes: one byte for a paragraph
     // separator and for a soft line break. A range may therefore cross paragraphs.
@@ -184,7 +185,7 @@ pub(super) fn move_caret(s: &mut Session, p: &Value) -> Result<Value> {
     let extend = bool_or(p, "extend", false);
     let st = s.doc()?;
     let t = st.selection.text.clone().ok_or_else(|| bad("text.move", "not editing text"))?;
-    let body = body_of(st, &t).cloned().unwrap_or_default();
+    let body = body_of(st, &t).map(std::borrow::Cow::into_owned).unwrap_or_default();
     let layout = layout_for(st, &t);
     let lp = |c: Pos| deckcraft_text::Pos { para: c.0, ch: c.1 };
     let caret = t.caret;
@@ -265,7 +266,7 @@ pub(super) fn select(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn select_all(s: &mut Session, _p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let t = st.selection.text.clone().ok_or_else(|| bad("text.selectAll", "not editing text"))?;
-    let end = body_of(st, &t).map(ed::end).unwrap_or((0, 0));
+    let end = body_of(st, &t).map(|b| ed::end(&b)).unwrap_or((0, 0));
     s.select(|_, sel| {
         if let Some(t) = sel.text.as_mut() {
             t.anchor = (0, 0);
@@ -279,7 +280,7 @@ pub(super) fn select_word(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let t = st.selection.text.clone().ok_or_else(|| bad("text.selectWord", "not editing text"))?;
     let at = pos_param(p, "at").unwrap_or(t.caret);
-    let body = body_of(st, &t).cloned().unwrap_or_default();
+    let body = body_of(st, &t).map(std::borrow::Cow::into_owned).unwrap_or_default();
     let (a, b) = ed::word_at(&body, at);
     s.select(|_, sel| {
         if let Some(t) = sel.text.as_mut() {
@@ -295,6 +296,7 @@ pub(super) fn select_para(s: &mut Session, p: &Value) -> Result<Value> {
     let t = st.selection.text.clone().ok_or_else(|| bad("text.selectParagraph", "not editing text"))?;
     let at = pos_param(p, "at").unwrap_or(t.caret);
     let body = body_of(st, &t);
+    let body = body.as_deref();
     // Clamp to the last paragraph so a huge index can neither overflow nor select past the body.
     let at = (at.0.min(body.map_or(0, |b| b.paragraphs.len().saturating_sub(1))), at.1);
     let n = body.and_then(|b| b.paragraphs.get(at.0)).map(|x| x.char_len()).unwrap_or(0);
@@ -393,7 +395,10 @@ pub(super) fn get(s: &mut Session, p: &Value) -> Result<Value> {
         },
     };
     let sh = st.shape(id).ok_or_else(|| bad("text.get", "no such shape"))?;
-    let t = sh.text.clone().unwrap_or_default();
+    let t = match &sh.sign_text {
+        Some(sign) => crate::cmd::sign_body::to_body(sign),
+        None => sh.text.clone().unwrap_or_default(),
+    };
     Ok(json!({"text": t.text(), "paragraphs": t.paragraphs.iter().map(|p| json!({"level": p.level, "text": p.text()})).collect::<Vec<_>>()}))
 }
 

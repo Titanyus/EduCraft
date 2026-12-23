@@ -869,7 +869,7 @@ fn word_under_caret(s: &Session) -> Option<String> {
     let st = s.doc().ok()?;
     let t = st.selection.text.clone()?;
     let body = super::text::body_of(st, &t)?;
-    let (a, b) = if t.anchor != t.caret { t.ordered() } else { deckcraft_model::edit::word_at(body, t.caret) };
+    let (a, b) = if t.anchor != t.caret { t.ordered() } else { deckcraft_model::edit::word_at(&body, t.caret) };
     if a.0 != b.0 {
         return None;
     }

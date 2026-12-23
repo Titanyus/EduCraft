@@ -98,7 +98,7 @@ impl<'a> EngineTextHost<'a> {
 
     fn refresh(&mut self) {
         let state = self.session.active();
-        self.offsets = TextOffsets::new(state.and_then(|state| text::body_of(state, &self.target)));
+        self.offsets = TextOffsets::new(state.and_then(|state| text::body_of(state, &self.target)).as_deref());
         self.frame = state.and_then(|state| text::text_frame(state, &self.target));
     }
 
@@ -302,9 +302,9 @@ impl TextEditorHost for EngineTextHost<'_> {
         let pos = self.offsets.pos(offset);
         let pos = (pos.para, pos.ch);
         let to = match (stop, forward) {
-            (CaretStop::Word, _) => edit::word_move(body, pos, forward),
-            (CaretStop::Paragraph, false) => edit::para_up(body, pos),
-            (CaretStop::Paragraph, true) => edit::para_down(body, pos),
+            (CaretStop::Word, _) => edit::word_move(&body, pos, forward),
+            (CaretStop::Paragraph, false) => edit::para_up(&body, pos),
+            (CaretStop::Paragraph, true) => edit::para_down(&body, pos),
             _ => return None,
         };
         Some(self.offsets.offset(to))

@@ -163,6 +163,8 @@ icons! {
     LassoSelect => "lasso-select",
     InkToShape => "ink-to-shape",
     InkToText => "ink-to-text",
+    /// A sign picture turning into a letter (sign text back to a text box).
+    SignToText => "sign-to-text",
     InkToMath => "ink-to-math",
     Ruler => "ruler",
     // Design

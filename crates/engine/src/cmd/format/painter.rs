@@ -30,7 +30,7 @@ pub(super) fn painter_pick(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(t) = &st.selection.text {
         if let Some(b) = crate::cmd::text::body_of(st, t) {
             let a = t.ordered().0;
-            painted.run = Some(ed::props_at(b, (a.0, a.1 + 1)));
+            painted.run = Some(ed::props_at(&b, (a.0, a.1 + 1)));
             painted.para = b.paragraphs.get(a.0).map(|x| x.props.clone());
         }
     } else if let Some(sh) = st.selected_shapes().first() {

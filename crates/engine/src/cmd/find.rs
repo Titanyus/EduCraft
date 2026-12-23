@@ -48,7 +48,15 @@ fn bodies(slide: &mut Slide, f: &mut dyn FnMut(Loc, &mut TextBody)) {
         }
         for sh in shapes {
             let id = Some(u64::from(sh.id.0));
-            if let Some(t) = &mut sh.text {
+            if let Some(sign) = &sh.sign_text {
+                let mut body = super::sign_body::to_body(sign);
+                let before = body.clone();
+                f(Loc { shape: id, cell: None }, &mut body);
+                if body != before {
+                    // Text that no longer fits is left as it was.
+                    sh.sign_text = super::sign_body::from_body(sign.clone(), &body).ok().or(sh.sign_text.take());
+                }
+            } else if let Some(t) = &mut sh.text {
                 f(Loc { shape: id, cell: None }, t);
             }
             match &mut sh.kind {
@@ -170,6 +178,7 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
     let at = at.transpose()?;
     let count = s.edit(|doc, _| {
         let mut count = 0;
+        let mut changed_slides = Vec::new();
         for (i, slp) in doc.slides.iter_mut().enumerate() {
             if at.is_some_and(|a| a.0 != i) {
                 continue;
@@ -194,12 +203,15 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             });
             if changed > 0 {
-                *slp = Arc::new(sl);
+                changed_slides.push((i, std::mem::replace(slp, Arc::new(sl))));
                 count += changed;
             }
         }
         if count == 0 {
             return Err(bad("text.replace", "no matches"));
+        }
+        for (i, before) in changed_slides {
+            super::sign_text::refit_changed(doc, i, &before);
         }
         Ok(count)
     })?;
