@@ -36,9 +36,21 @@ struct Choice {
     preview: Option<TextureHandle>,
 }
 
+type CellAt = Option<(usize, usize)>;
+
+/// One sign text on screen: the object's own, or that of a table cell.
+struct Shown {
+    cell: CellAt,
+    sign: SignText,
+    words: Vec<(Range<usize>, Rect)>,
+}
+
 #[derive(Clone)]
 struct Choices {
     target: Target,
+    cell: CellAt,
+    /// The next picture goes beside those the word has.
+    add: bool,
     range: Range<usize>,
     text: String,
     options: Vec<Choice>,
@@ -95,13 +107,43 @@ struct PendingLookup {
     due: f64,
 }
 
+/// The parameters that name the sign text in `cell` of `target`.
+fn address(target: Target, cell: CellAt) -> serde_json::Value {
+    match cell {
+        Some((r, c)) => json!({"id": target.shape, "cell": [r, c]}),
+        None => json!({"id": target.shape}),
+    }
+}
+
+/// All words of a sign object, so any change of its text can be told.
+fn all_text(shape: &Shape) -> Option<String> {
+    match &shape.kind {
+        ShapeKind::Table(t) => Some(t.sign_cells().map(|(_, sign)| sign.text.as_str()).collect::<Vec<_>>().join("\u{1f}")),
+        _ => shape.sign_text.as_ref().map(|sign| sign.text.clone()),
+    }
+}
+
+/// The sign texts of `shape` as drawn, each with its layout and the transform to the slide.
+fn laid_out<'a>(ctx: &Ctx, shape: &'a Shape, transform: Affine) -> Vec<(CellAt, &'a SignText, deckcraft_render::sign_text::Layout, Affine)> {
+    if let ShapeKind::Table(table) = &shape.kind {
+        let place = |(cell, rect, sign, layout): (_, deckcraft_geom::Rect, _, _)| {
+            (Some(cell), sign, layout, transform * Affine::translate((rect.x0, rect.y0)))
+        };
+        return deckcraft_render::table_sign_layouts(ctx, table).into_iter().map(place).collect();
+    }
+    let (Some(sign), Some(x)) = (&shape.sign_text, shape.xfrm) else { return Vec::new() };
+    let layout = deckcraft_render::sign_text::layout(ctx, sign);
+    let content = transform * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
+    vec![(None, sign, layout, content)]
+}
+
 fn update_signs(app: &mut SlideApp, ui: &Ui, id: Id) {
     let Some(pending) = ui.ctx().data(|data| data.get_temp::<PendingLookup>(id)) else { return };
     let target = pending.target;
     let valid = app.session.active().is_some_and(|st| {
         st.uid == target.document
             && st.current_slide().is_some_and(|slide| slide.id == target.slide)
-            && st.shape(target.shape).and_then(|sh| sh.sign_text.as_ref()).is_some_and(|sign| sign.text == pending.text)
+            && st.shape(target.shape).and_then(all_text).is_some_and(|text| text == pending.text)
     });
     let delay = pending.due - ui.input(|input| input.time);
     if valid && delay > 0.0 && app.session.active().is_some_and(|st| st.selection.shapes == [target.shape]) {
@@ -152,27 +194,26 @@ pub(super) fn show_missing(app: &SlideApp, ui: &Ui, space: &CanvasSpace) {
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(space.view.rect));
     let visuals = ui.visuals();
     deckcraft_model::walk(st.shapes(), &mut |shape, _| {
-        let (Some(sign), Some(x)) = (shape.sign_text.as_ref(), shape.xfrm) else { return };
-        if shape.hidden || pending == Some(shape.id) {
+        if !shape.has_sign_content() || shape.hidden || pending == Some(shape.id) {
             return;
         }
         let Some(transform) = shape_transform(st.shapes(), shape.id, Affine::IDENTITY, 0) else { return };
-        let layout = deckcraft_render::sign_text::layout(&ctx, sign);
-        let content = transform * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
-        for (_, word) in layout.words.iter().filter(|(range, _)| missing(sign, range)) {
-            let height = word.y1 - word.y0;
-            // On a line without any picture there is no free place above the word: a small cross at its corner.
-            let above = layout.words.iter().map(|(_, other)| other.y1).filter(|bottom| *bottom <= word.y0 + 1e-6).fold(0.0, f64::max);
-            let (side, cx, cy) = if word.y0 - above >= height * 0.7 {
-                (height * 0.35, (word.x0 + word.x1) / 2.0, word.y0 - height * 0.35)
-            } else {
-                (height * 0.14, word.x1, word.y0 + height * 0.05)
-            };
-            let at = |dx: f64, dy: f64| space.view.to_screen(content * Point::new(cx + dx * side, cy + dy * side));
-            // The light edge keeps the cross readable on a dark or red slide.
-            for stroke in [egui::Stroke::new(5.0, visuals.window_fill), egui::Stroke::new(2.5, visuals.error_fg_color)] {
-                painter.line_segment([at(-1.0, -1.0), at(1.0, 1.0)], stroke);
-                painter.line_segment([at(-1.0, 1.0), at(1.0, -1.0)], stroke);
+        for (_, sign, layout, content) in laid_out(&ctx, shape, transform) {
+            for (_, word) in layout.words.iter().filter(|(range, _)| missing(sign, range)) {
+                let height = word.y1 - word.y0;
+                // On a line without any picture there is no free place above the word: a small cross at its corner.
+                let above = layout.words.iter().map(|(_, other)| other.y1).filter(|bottom| *bottom <= word.y0 + 1e-6).fold(0.0, f64::max);
+                let (side, cx, cy) = if word.y0 - above >= height * 0.7 {
+                    (height * 0.35, (word.x0 + word.x1) / 2.0, word.y0 - height * 0.35)
+                } else {
+                    (height * 0.14, word.x1, word.y0 + height * 0.05)
+                };
+                let at = |dx: f64, dy: f64| space.view.to_screen(content * Point::new(cx + dx * side, cy + dy * side));
+                // The light edge keeps the cross readable on a dark or red slide.
+                for stroke in [egui::Stroke::new(5.0, visuals.window_fill), egui::Stroke::new(2.5, visuals.error_fg_color)] {
+                    painter.line_segment([at(-1.0, -1.0), at(1.0, 1.0)], stroke);
+                    painter.line_segment([at(-1.0, 1.0), at(1.0, -1.0)], stroke);
+                }
             }
         }
     });
@@ -184,6 +225,14 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
     let center = word.right_top();
     ui.painter().circle(center, 8.0, visuals.window_fill, egui::Stroke::new(1.0, visuals.strong_text_color()));
     ui.painter().text(center, egui::Align2::CENTER_CENTER, "?", egui::TextStyle::Small.resolve(ui.style()), visuals.strong_text_color());
+}
+
+/// Right of a table, or over its right end when the table is too wide: the sentences there end
+/// before the edge more often than not, while the left column is full of pictures.
+fn beside_table(frame: Rect, room: Rect) -> Pos2 {
+    let size = Vec2::new(TOOLS_WIDTH + 24.0, 260.0);
+    let x = (frame.right() + 8.0).min(room.right() - size.x).max(room.left());
+    Pos2::new(x, frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top())))
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
@@ -202,13 +251,16 @@ fn tools_position(frame: Rect, room: Rect) -> Pos2 {
     }
 }
 
-fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, range: Range<usize>, text: String) -> Choices {
-    let result = if let Some(params) = app.with_sign_library(json!({"id": target.shape, "start": range.start, "end": range.end})) {
+fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, cell: CellAt, range: Range<usize>, text: String) -> Choices {
+    let mut word = address(target, cell);
+    word["start"] = json!(range.start);
+    word["end"] = json!(range.end);
+    let result = if let Some(params) = app.with_sign_library(word) {
         app.run("signtext.alternatives", params)
     } else {
         Err(tl!("Wähle zuerst einen Gebärdenordner aus.").into())
     };
-    let mut popup = Choices { target, range, text, options: Vec::new(), error: None, search: Search::default() };
+    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default() };
     match result {
         Ok(values) => popup.options = choices(ui, &values),
         Err(error) => popup.error = Some(error),
@@ -333,6 +385,133 @@ impl Setting {
     }
 }
 
+/// The row the tools act on: the one typed in or selected, else the one last used, else the last.
+fn current_row(app: &SlideApp, target: Target, rows: usize, last_used: Option<usize>) -> usize {
+    let selection = app.session.active().map(|st| &st.selection);
+    let typing = selection.and_then(|sel| sel.text.as_ref()).filter(|t| t.shape == target.shape).and_then(|t| t.cell).map(|cell| cell.0);
+    let picked = selection.and_then(|sel| sel.cells).filter(|(id, ..)| *id == target.shape).map(|(_, first, _)| first.0);
+    typing.or(picked).or(last_used).unwrap_or(rows).min(rows.saturating_sub(1))
+}
+
+/// Where the row last used in table `target` is kept, for the time no cell is being edited.
+fn row_memory(target: Target) -> Id {
+    Id::unique(("educraft.sign-row", target))
+}
+
+/// The buttons that add and remove table rows; the command clicked and the row it is for.
+fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
+    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
+    ui.ctx().data_mut(|data| data.insert_temp(row_memory(target), row));
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.label(format!("{} {}", tl!("Zeile"), row + 1));
+        let buttons = [
+            (Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true),
+            (Icon::InsertBelow, tl!("Zeile darunter einfügen"), "table.insertRowBelow", true),
+            (Icon::Minus, tl!("Zeile löschen"), "table.deleteRow", rows > 1),
+        ];
+        for (icon, name, command, enabled) in buttons {
+            if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
+                clicked = Some((command, row));
+            }
+        }
+    });
+    clicked
+}
+
+/// Run a row command; a new row takes the caret so its sentence can be typed right away.
+fn change_rows(app: &mut SlideApp, target: Target, command: &str, row: usize) {
+    if app.run(command, json!({"id": target.shape, "row": row})).is_err() {
+        return;
+    }
+    let new = match command {
+        "table.insertRowAbove" => row,
+        "table.insertRowBelow" => row + 1,
+        _ => {
+            let _ = app.run("text.exit", json!({}));
+            return;
+        }
+    };
+    let cell = app.session.active().and_then(|st| st.shape(target.shape)).and_then(|shape| {
+        let ShapeKind::Table(table) = &shape.kind else { return None };
+        table.sign_cells().map(|(cell, _)| cell).find(|cell| cell.0 == new)
+    });
+    if let Some(cell) = cell {
+        let _ = app.run("text.edit", json!({"id": target.shape, "cell": [cell.0, cell.1]}));
+    }
+}
+
+/// The picture cells of the slide's tables: an empty one offers to pick a picture, and in a
+/// selected table a click on a picture changes it.
+pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpace) {
+    let mut cells = Vec::new();
+    if let Some(st) = app.session.active().filter(|st| st.selection.target == deckcraft_engine::Target::Slides) {
+        deckcraft_model::walk(st.shapes(), &mut |shape, _| {
+            let ShapeKind::Table(table) = &shape.kind else { return };
+            if shape.hidden || shape.locked || !table.has_special_cells() {
+                return;
+            }
+            let Some(transform) = shape_transform(st.shapes(), shape.id, Affine::IDENTITY, 0) else { return };
+            let heights = deckcraft_engine::cmd::table_drawn_heights(&st.doc, &st.selection, table);
+            for (r, c, rect) in deckcraft_render::table_cell_rects(table, &heights) {
+                if let Some(picture) = table.cell(r, c).and_then(|cell| cell.picture.as_ref()) {
+                    let selected = st.selection.shapes == [shape.id];
+                    cells.push((shape.id, r, c, screen_rect(rect.inflate(-8.0, -8.0), transform, space), picture.media.is_some(), selected));
+                }
+            }
+        });
+    }
+    let room = ui.clip_rect().intersect(space.view.rect);
+    for (id, r, c, rect, filled, selected) in cells {
+        let area = rect.intersect(room);
+        if !area.is_positive() || (filled && !selected) {
+            continue;
+        }
+        let place = format!("{} {}", tl!("Zeile"), r + 1);
+        let response = ui.interact(area, Id::unique(("sign-cell-picture", id, r, c)), Sense::click());
+        let name = if filled { tl!("Bild ändern") } else { tl!("Bild einfügen") };
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {place}")));
+        let visuals = ui.style().interact(&response);
+        if !filled {
+            let painter = ui.painter().with_clip_rect(room);
+            painter.rect(rect, 4.0, ui.visuals().faint_bg_color, visuals.fg_stroke, egui::StrokeKind::Inside);
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("+ {name}"),
+                egui::TextStyle::Button.resolve(ui.style()),
+                ui.visuals().strong_text_color(),
+            );
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().with_clip_rect(room).rect_stroke(rect, 4.0, visuals.fg_stroke, egui::StrokeKind::Inside);
+        }
+        let address = json!({"id": id, "cell": [r, c]});
+        if filled {
+            let corner = Rect::from_center_size(rect.right_top() + Vec2::new(-12.0, 12.0), Vec2::splat(20.0));
+            let clear = ui.interact(corner, Id::unique(("sign-cell-clear", id, r, c)), Sense::click());
+            let painter = ui.painter().with_clip_rect(room);
+            painter.circle(corner.center(), 9.0, ui.visuals().window_fill, ui.style().interact(&clear).fg_stroke);
+            painter.text(
+                corner.center(),
+                egui::Align2::CENTER_CENTER,
+                "×",
+                egui::TextStyle::Button.resolve(ui.style()),
+                ui.visuals().strong_text_color(),
+            );
+            clear.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("× {}, {place}", tl!("Bild entfernen"))));
+            if clear.clicked() {
+                let mut params = address;
+                params["none"] = json!(true);
+                let _ = app.run("signtable.picture", params);
+                continue;
+            }
+        }
+        if response.clicked() {
+            app.pick_and_run("picture", "signtable.picture", address);
+        }
+    }
+}
+
 pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let memory = Id::unique("educraft.sign-choice");
     let anchor_id = Id::unique("educraft.sign-anchor");
@@ -350,24 +529,31 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         }
         let slide = st.current_slide()?;
         let shape = st.shape(*id)?;
-        let sign = shape.sign_text.as_ref()?;
-        if shape.locked {
+        if shape.locked || !shape.has_sign_content() {
             return None;
         }
-        let x = shape.xfrm?;
+        // A table is as high as its rows are drawn.
+        let x = deckcraft_engine::cmd::xfrm_of(&st.doc, &st.selection, shape);
         let transform = shape_transform(st.shapes(), *id, Affine::IDENTITY, 0)?;
         let ctx = Ctx::for_slide(&st.doc, slide)?;
-        let layout = deckcraft_render::sign_text::layout(&ctx, sign);
-        let content = transform * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
+        let on_screen = |(cell, sign, layout, content): (CellAt, &SignText, deckcraft_render::sign_text::Layout, Affine)| Shown {
+            cell,
+            sign: sign.clone(),
+            words: layout.words.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect(),
+        };
+        let texts: Vec<_> = laid_out(&ctx, shape, transform).into_iter().map(on_screen).collect();
+        let rows = if let ShapeKind::Table(table) = &shape.kind { Some(table.n_rows()) } else { None };
         Some((
             Target { document: st.uid, slide: slide.id, shape: *id },
-            sign.clone(),
+            texts.first()?.sign.clone(),
+            all_text(shape)?,
+            rows,
             shape.line.as_ref().and_then(|line| line.width).unwrap_or(1.0),
             screen_rect(deckcraft_geom::Rect::new(0.0, 0.0, x.w, x.h), transform, space),
-            layout.words.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect::<Vec<_>>(),
+            texts,
         ))
     })();
-    let Some((target, sign, frame_width, frame, words)) = current else {
+    let Some((target, look, all_words, rows, frame_width, frame, texts)) = current else {
         ui.ctx().data_mut(|d| d.remove::<(Target, Pos2, Rect, Pos2)>(anchor_id));
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
@@ -376,7 +562,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     if !frame.intersects(room) {
         return;
     }
-    schedule_lookup(app, ui, lookup_id, target, &sign.text);
+    schedule_lookup(app, ui, lookup_id, target, &all_words);
     let editing = app.session.active().is_some_and(|st| st.selection.text.as_ref().is_some_and(|t| t.shape == target.shape));
     let mut change = json!({"id": target.shape});
     // Keep the original anchor through reflow. Only moving the object or viewport repositions the tools.
@@ -388,33 +574,38 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         {
             return pos;
         }
-        let pos = tools_position(frame, room);
+        let pos = if rows.is_some() { beside_table(frame, room) } else { tools_position(frame, room) };
         data.insert_temp(anchor_id, (target, frame.min, room, pos));
         pos
     });
     let mut to_text = false;
     let mut live = false;
     let mut font_size = None;
+    let mut row_change = None;
     let tools =
         egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
-                ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
-                        app.open_dialog("signText", json!({"shapeId": target.shape}));
-                    }
-                    if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(sign.framed).show(ui).clicked() {
-                        change["framed"] = json!(!sign.framed);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                if let Some(rows) = rows {
+                    row_change = row_tools(app, ui, target, rows);
+                } else {
+                    let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+                    ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
+                            app.open_dialog("signText", json!({"shapeId": target.shape}));
+                        }
+                        if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(look.framed).show(ui).clicked() {
+                            change["framed"] = json!(!look.framed);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                        });
                     });
-                });
+                }
                 ui.separator();
                 crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
-                let size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
+                let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
@@ -423,18 +614,18 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     }
                 };
                 ui.horizontal(|ui| {
-                    percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", sign.word_spacing, 0.0, 10.0);
-                    percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", sign.line_spacing, 0.0, 10.0);
+                    percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", look.word_spacing, 0.0, 10.0);
+                    percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", look.line_spacing, 0.0, 10.0);
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", sign.picture_scale, 25.0, 10.0);
-                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", look.picture_scale, 25.0, 10.0);
+                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
                 });
-                if sign.framed {
+                if look.framed {
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if let Some(radius) = points(Icon::CornerRadius, "Eckradius", sign.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
+                        if let Some(radius) = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
                             change["cornerRadius"] = json!(radius);
                         }
                         if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 0.5..=20.0, 0.5, 0.1).show(ui, &mut live) {
@@ -446,6 +637,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         });
     if to_text {
         let _ = app.run("signtext.toText", json!({"id": target.shape}));
+        return;
+    }
+    if let Some((command, row)) = row_change {
+        change_rows(app, target, command, row);
+        ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
     }
     if live {
@@ -465,20 +661,21 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         return;
     }
     let mut opened = false;
-    for (range, rect) in &words {
+    for (text, range, rect) in texts.iter().flat_map(|text| text.words.iter().map(move |(range, rect)| (text, range, rect))) {
+        let sign = &text.sign;
         let rect = rect.intersect(room);
         if !rect.is_positive() || rect.intersects(tools.response.rect) {
             continue;
         }
-        let response = ui.interact(rect, Id::unique(("sign-word", target.shape, range.start)), Sense::click());
-        let ambiguous = annotation(&sign, range).is_some_and(|a| a.ambiguous && !a.hidden);
+        let response = ui.interact(rect, Id::unique(("sign-word", target.shape, text.cell, range.start)), Sense::click());
+        let ambiguous = annotation(sign, range).is_some_and(|a| a.ambiguous && !a.hidden);
         if ambiguous {
             ambiguity_mark(ui, rect);
         }
         if let Some(word) = sign.text.get(range.clone()) {
             let note = if ambiguous {
                 format!(", {}", tl!("mehrere Gebärden passen"))
-            } else if app.ui.sign_library.is_some() && missing(&sign, range) {
+            } else if app.ui.sign_library.is_some() && missing(sign, range) {
                 format!(", {}", tl!("keine Gebärde gefunden"))
             } else {
                 String::new()
@@ -498,13 +695,18 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
             return;
         }
         if response.clicked() {
+            if let Some((row, _)) = text.cell {
+                ui.ctx().data_mut(|d| d.insert_temp(row_memory(target), row));
+            }
             opened = true;
-            let popup = alternatives(app, ui, target, range.clone(), sign.text.clone());
+            let popup = alternatives(app, ui, target, text.cell, range.clone(), sign.text.clone());
             ui.ctx().data_mut(|d| d.insert_temp(memory, popup));
         }
     }
     let popup = ui.ctx().data(|d| d.get_temp::<Choices>(memory));
-    let Some(mut popup) = popup.filter(|p| p.target == target && p.text == sign.text) else {
+    let shown_text =
+        popup.as_ref().filter(|p| p.target == target).and_then(|p| texts.iter().find(|text| text.cell == p.cell && text.sign.text == p.text));
+    let (Some(mut popup), Some(Shown { cell, sign, words })) = (popup, shown_text) else {
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
     };
@@ -513,8 +715,10 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let mut close = popup.search.query.is_empty() && ui.input(|events| events.key_pressed(egui::Key::Escape));
     let mut replace = None;
     // The eye also takes away the cross of a word that needs no sign.
-    let visible = !annotation(&sign, &popup.range).is_some_and(|a| a.hidden);
+    let visible = !annotation(sign, &popup.range).is_some_and(|a| a.hidden);
     let mut hide = None;
+    let mut remove = None;
+    let pictures = annotation(sign, &popup.range).map_or(&[][..], |a| &a.pictures);
     let shown = egui::Area::new(Id::unique("educraft.sign-alternatives"))
         .order(egui::Order::Foreground)
         .fixed_pos(anchored(anchor, room, 255.0, 240.0))
@@ -546,6 +750,26 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         popup.search.typed = ui.input(|input| input.time);
                     }
                 }
+                if visible && !pictures.is_empty() {
+                    if let [_, _, ..] = pictures {
+                        ui.horizontal_wrapped(|ui| {
+                            for (index, picture) in pictures.iter().enumerate() {
+                                let name = std::path::Path::new(&picture.sign_id).file_stem().unwrap_or_default().to_string_lossy();
+                                let button = ui.button(format!("× {name}"));
+                                button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("× {name} {}", tl!("entfernen"))));
+                                if button.clicked() {
+                                    remove = Some(index);
+                                }
+                            }
+                        });
+                    }
+                    let name = format!("+ {}", tl!("Weitere Gebärde daneben"));
+                    let button = ui.add(egui::Button::new(&name).selected(popup.add));
+                    button.widget_info(|| WidgetInfo::selected(Role::Button, true, popup.add, &name));
+                    if button.clicked() {
+                        popup.add = !popup.add;
+                    }
+                }
                 egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
                     for option in &popup.options {
                         let button = if let Some(preview) = &option.preview {
@@ -568,11 +792,19 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         replace = replace.or(picked);
     }
     let in_hits = ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| hits.contains(at));
-    let word = json!({"id": target.shape, "start": popup.range.start, "end": popup.range.end});
+    let mut word = address(target, *cell);
+    word["start"] = json!(popup.range.start);
+    word["end"] = json!(popup.range.end);
+    if let Some(index) = remove {
+        let mut params = word.clone();
+        params["index"] = json!(index);
+        let _ = app.run("signtext.removeSign", params);
+    }
     if let Some(key) = replace
         && let Some(mut params) = app.with_sign_library(word.clone())
     {
         params["key"] = json!(key);
+        params["add"] = json!(popup.add);
         close |= app.run("signtext.replaceSign", params).is_ok();
     }
     if let Some(hidden) = hide {

@@ -59,6 +59,22 @@ impl Default for Renderer {
     }
 }
 
+/// A stand-in shape that shows all of `media`: a sign picture or the picture of a table cell.
+fn whole_picture(media: deckcraft_model::MediaId) -> Shape {
+    Shape {
+        kind: ShapeKind::Picture { fill: deckcraft_model::style::PictureFill { media, ..Default::default() } },
+        geom: deckcraft_model::Geom::preset("rect"),
+        ..Default::default()
+    }
+}
+
+/// Draw the words of sign text; `m` maps its layout to where it stands.
+fn draw_labels(ctx: &mut RenderContext, sign: &crate::sign_text::Layout, m: Affine) {
+    for label in &sign.labels {
+        crate::text_draw::draw_layout(ctx, &label.text, label.rect, m * Affine::translate((label.x, label.y)));
+    }
+}
+
 thread_local! {
     pub(crate) static RENDERER: std::cell::RefCell<Renderer> = std::cell::RefCell::new(Renderer::default());
 }
@@ -501,6 +517,18 @@ impl Renderer {
                     self.track(transform, bounds);
                 });
                 self.track(m, cells.unwrap_or(Rect::new(0.0, 0.0, x.w, x.h)).inflate(2.0, 2.0));
+                let signs = table::sign_layouts(rctx, t);
+                let mut pictures = table::cell_pictures(rctx, t);
+                pictures.extend(
+                    signs.iter().flat_map(|(_, cell, _, layout)| layout.pictures.iter().map(|(id, at)| (*id, *at + cell.origin().to_vec2()))),
+                );
+                for (media, rect) in pictures {
+                    let at = m * Affine::translate((rect.x0, rect.y0));
+                    self.geometry_shape(ctx, f, rctx, &whole_picture(media), at, rect.width(), rect.height(), &st, depth);
+                }
+                for (_, cell, _, layout) in &signs {
+                    draw_labels(ctx, layout, m * Affine::translate((cell.x0, cell.y0)));
+                }
             }
             ShapeKind::Chart(c) => {
                 self.track(m, Rect::new(0.0, 0.0, x.w, x.h));
@@ -555,19 +583,11 @@ impl Renderer {
                 if let Some(sign) = &s.sign_text {
                     let layout = crate::sign_text::layout(rctx, sign);
                     let content = m * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
-                    for (media, rect) in layout.pictures {
-                        let picture = Shape {
-                            kind: ShapeKind::Picture { fill: deckcraft_model::style::PictureFill { media, ..Default::default() } },
-                            geom: deckcraft_model::Geom::preset("rect"),
-                            ..Default::default()
-                        };
+                    for (media, rect) in &layout.pictures {
                         let at = content * Affine::translate((rect.x0, rect.y0));
-                        self.geometry_shape(ctx, f, rctx, &picture, at, rect.width(), rect.height(), &st, depth);
+                        self.geometry_shape(ctx, f, rctx, &whole_picture(*media), at, rect.width(), rect.height(), &st, depth);
                     }
-                    for label in layout.labels {
-                        let at = content * Affine::translate((label.x, label.y));
-                        crate::text_draw::draw_layout(ctx, &label.text, label.rect, at);
-                    }
+                    draw_labels(ctx, &layout, content);
                 }
             }
         }

@@ -313,6 +313,15 @@ fn push_spaces(line: &mut LineInfo, sign: &SignText, range: std::ops::Range<usiz
 
 pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
     let width = if sign.width.is_finite() { sign.width.clamp(60.0, 4000.0) } else { 360.0 };
+    layout_in(ctx, sign, width, sign.min_height)
+}
+
+/// `sign` in a table cell of this size: the cell gives the width, and the least height to fill.
+pub fn cell_layout(ctx: &Ctx, sign: &SignText, width: f64, height: f64) -> Layout {
+    layout_in(ctx, sign, if width.is_finite() { width.clamp(2.0 * PAD, 4000.0) } else { 360.0 }, height)
+}
+
+fn layout_in(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout {
     let mut out = Layout { width, height: 0.0, words: Vec::new(), labels: Vec::new(), pictures: Vec::new(), rows: Vec::new() };
     let mut line = Vec::new();
     let (mut x, mut y) = (PAD, PAD);
@@ -380,7 +389,7 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
         offset += word_len;
     }
     finish_line(&mut out, &mut line, &mut y, width, false, sign, row_start..end);
-    out.height = (y - LINE_GAP * scale_or_default(sign.line_spacing, 0.0) + PAD).max(sign.min_height.clamp(0.0, 100000.0));
+    out.height = (y - LINE_GAP * scale_or_default(sign.line_spacing, 0.0) + PAD).max(min_height.clamp(0.0, 100000.0));
     center_vertically(&mut out);
     out
 }

@@ -321,6 +321,14 @@ fn row_heights_with_def(rctx: &Ctx, style_def: Option<&TableStyleDef>, t: &Table
             }
             let c1 = ci.saturating_add(cell.grid_span.max(1) as usize).min(t.cols.len());
             let (Some(x0), Some(x1)) = (xs.get(ci), xs.get(c1)) else { continue };
+            if let Some(sign) = &cell.sign_text {
+                h = h.max(crate::sign_text::cell_layout(rctx, sign, x1 - x0, 0.0).height.min(20_000.0));
+                continue;
+            }
+            // A picture takes the room its row has.
+            if cell.picture.is_some() {
+                continue;
+            }
             let body = cell_body_with_def(rctx, style_def, t, ri, ci, cell);
             let tmp = Shape::table_cell(body.clone());
             let need = deckcraft_text::fit_height(rctx, &tmp, &body, Rect::new(*x0, 0.0, *x1, h.max(1.0)), fields);
@@ -351,6 +359,41 @@ pub fn cell_rects(t: &Table, heights: &[f64]) -> Vec<(usize, usize, Rect)> {
         }
     }
     out
+}
+
+/// Where a picture cell's picture goes in `rect`: whole, centred, inside the cell's margins.
+pub fn picture_rect(cell: &Cell, aspect: f64, rect: Rect) -> Rect {
+    let [l, r, t, b] = cell.margins.unwrap_or([7.2, 7.2, 7.2, 7.2]);
+    let (w, h) = ((rect.width() - l - r).max(0.0), (rect.height() - t - b).max(0.0));
+    let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
+    let (pw, ph) = if w > h * aspect { (h * aspect, h) } else { (w, w / aspect) };
+    let (x, y) = (rect.x0 + l + (w - pw) / 2.0, rect.y0 + t + (h - ph) / 2.0);
+    Rect::new(x, y, x + pw, y + ph)
+}
+
+/// The sign text cells of `t` as drawn: row, column, the cell's box and the layout inside it.
+pub fn sign_layouts<'a>(rctx: &Ctx, t: &'a Table) -> Vec<((usize, usize), Rect, &'a deckcraft_model::SignText, crate::sign_text::Layout)> {
+    if t.sign_cells().next().is_none() {
+        return Vec::new();
+    }
+    let place = |(r, c, rect): (usize, usize, Rect)| {
+        let sign = t.cell(r, c)?.sign_text.as_deref()?;
+        Some(((r, c), rect, sign, crate::sign_text::cell_layout(rctx, sign, rect.width(), rect.height())))
+    };
+    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
+}
+
+/// The pictures of the picture cells of `t` as drawn, in table space.
+pub fn cell_pictures(rctx: &Ctx, t: &Table) -> Vec<(deckcraft_model::MediaId, Rect)> {
+    if !t.rows.iter().flat_map(|row| &row.cells).any(|cell| cell.picture.is_some()) {
+        return Vec::new();
+    }
+    let place = |(r, c, rect): (usize, usize, Rect)| {
+        let cell = t.cell(r, c)?;
+        let picture = cell.picture.as_ref()?;
+        Some((picture.media?, picture_rect(cell, picture.aspect, rect))).filter(|(_, at)| at.area() > 0.0)
+    };
+    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
 }
 
 /// Can a cell's text be left undrawn because it lands wholly outside the `target` (pixels)? Only
@@ -466,7 +509,7 @@ pub fn draw(
     // Text.
     for (r, c, rect) in &rects {
         let Some(cell) = t.cell(*r, *c) else { continue };
-        if (cell.text.is_empty() && !editing) || text_off_target(cell, *rect, m, (ctx.width(), ctx.height())) {
+        if cell.is_special() || (cell.text.is_empty() && !editing) || text_off_target(cell, *rect, m, (ctx.width(), ctx.height())) {
             continue;
         }
         let body = cell_body_with_def(rctx, style_def, t, *r, *c, cell);

@@ -295,6 +295,14 @@ fn selected_body<'a>(st: &'a DocState, sh: &'a Shape) -> Option<&'a TextBody> {
     }
 }
 
+/// The sign text whose look stands for the selected `sh`: its own, or that of the first selected
+/// table cell with some.
+fn selected_sign<'a>(st: &DocState, sh: &'a Shape) -> Option<&'a deckcraft_model::SignText> {
+    let ShapeKind::Table(t) = &sh.kind else { return sh.sign_text.as_ref() };
+    let range = super::table::selected_range(st.selection.cells, sh.id, t);
+    t.sign_cells().find(|((r, c), _)| super::table::in_range(range, *r, *c)).map(|(_, sign)| sign)
+}
+
 /// The effective run props at the selection (first selected run).
 fn current_run(s: &Session) -> RunProps {
     let Ok(st) = s.doc() else { return RunProps::default() };
@@ -309,7 +317,7 @@ fn current_run(s: &Session) -> RunProps {
         }
         None => {
             let Some(sh) = st.selected_shapes().first().map(|x| (*x).clone()) else { return RunProps::default() };
-            if let Some(sign) = &sh.sign_text {
+            if let Some(sign) = selected_sign(st, &sh) {
                 return sign.styles.first().map(|style| style.props.clone()).unwrap_or(RunProps { size: Some(16.0), ..Default::default() });
             }
             let body = selected_body(st, &sh);
@@ -334,7 +342,7 @@ fn current_para(s: &Session) -> ParaProps {
         }
         None => {
             let Some(sh) = st.selected_shapes().first().map(|x| (*x).clone()) else { return ParaProps::default() };
-            if let Some(sign) = &sh.sign_text {
+            if let Some(sign) = selected_sign(st, &sh) {
                 return ParaProps { align: sign.styles.first().and_then(|style| style.align), ..Default::default() };
             }
             let para = selected_body(st, &sh).and_then(|t| t.paragraphs.first().cloned()).unwrap_or_default();

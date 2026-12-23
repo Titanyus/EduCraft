@@ -525,7 +525,7 @@ pub fn slides_to_outline(p: &Presentation) -> String {
             }
             if let ShapeKind::Table(t) = &sh.kind {
                 for row in &t.rows {
-                    let cells: Vec<String> = row.cells.iter().map(|c| c.text.text().replace(['\u{b}', '\n'], " ")).collect();
+                    let cells: Vec<String> = row.cells.iter().map(|c| c.plain_text().replace(['\u{b}', '\n'], " ")).collect();
                     out.push('\t');
                     out.push_str(&cells.join("\t"));
                     out.push('\n');

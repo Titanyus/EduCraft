@@ -262,7 +262,7 @@ pub fn body_of<'a>(st: &'a DocState, t: &TextSel) -> Option<Cow<'a, TextBody>> {
         return st.current_slide().map(|s| Cow::Borrowed(&s.notes));
     }
     let sh = st.shape(t.shape)?;
-    if let Some(sign) = &sh.sign_text {
+    if let Some(sign) = sh.sign_at(t.cell) {
         return Some(Cow::Owned(super::sign_body::to_body(sign)));
     }
     if let (Some((r, c)), ShapeKind::Table(tb)) = (t.cell, &sh.kind) {
@@ -292,7 +292,7 @@ fn with_body<T>(doc: &mut Presentation, sel: &Selection, t: &mut TextSel, f: imp
     let sign = if t.notes {
         None
     } else {
-        super::current_shapes(doc, sel).and_then(|list| deckcraft_model::find_shape(list, t.shape)).and_then(|sh| sh.sign_text.clone())
+        super::current_shapes(doc, sel).and_then(|list| deckcraft_model::find_shape(list, t.shape)).and_then(|sh| sh.sign_at(t.cell).cloned())
     };
     let gone = || bad("text", "the text being edited is gone");
     let Some(sign) = sign else { return Ok(f(body_mut(doc, sel, t).ok_or_else(gone)?, t)) };
@@ -304,7 +304,7 @@ fn with_body<T>(doc: &mut Presentation, sel: &Selection, t: &mut TextSel, f: imp
     for pos in [Some(&mut t.anchor), Some(&mut t.caret), t.line_end.as_mut()].into_iter().flatten() {
         *pos = flat_offset(&body, *pos).and_then(|offset| flat_pos(&lines, offset)).unwrap_or_else(|| ed::end(&lines));
     }
-    super::sign_text::store(doc, sel, t.shape, sign)?;
+    super::sign_text::store(doc, sel, super::sign_text::SignAt { shape: t.shape, cell: t.cell }, sign)?;
     Ok(r)
 }
 
