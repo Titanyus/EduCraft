@@ -25,6 +25,17 @@ fn open_options(h: &mut Harness<'_, SlideApp>) {
     h.run_steps(3);
 }
 
+fn open_folders(h: &mut Harness<'_, SlideApp>) {
+    h.state_mut().open_dialog("preferences", json!({"page": super::preferences::FOLDERS_PAGE}));
+    h.run_steps(4);
+}
+
+/// Presses the Browse button of the folder row at `index`: signs, then icons.
+fn browse(h: &Harness<'_, SlideApp>, index: usize) {
+    let button = h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Browse…").nth(index);
+    button.expect("a Browse button for the folder").click_accesskit();
+}
+
 fn dark(app: &SlideApp) -> bool {
     app.ui.brightness == Brightness::Dark
 }
@@ -66,9 +77,9 @@ fn sign_library_folder_picker_and_preferences_share_the_saved_path() {
     h.run_steps(3);
     assert_eq!(h.state().ui.sign_library.as_deref(), path.to_str());
 
-    open_options(&mut h);
+    open_folders(&mut h);
     assert!(h.query_all_by_label("Gebärdenordner").next().is_some());
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Browse…").click_accesskit();
+    browse(&h, 0);
     h.run_steps(5);
     assert_eq!(paths.requests()[1].kind, PickKind::Folder);
     assert_eq!(paths.requests()[1].directory.as_deref(), Some(path.as_path()));
@@ -84,6 +95,39 @@ fn sign_library_folder_picker_and_preferences_share_the_saved_path() {
     request(&mut h, "ui.dialog.confirm", json!({"dialog": "top"}));
     h.run_steps(2);
     assert!(h.state().ui.sign_library.is_none());
+}
+
+/// The icon library reads the folder chosen in Preferences at once, and Cancel reads the former one again.
+#[test]
+fn the_icon_folder_of_preferences_applies_live_and_cancels() {
+    use craft::host::{Picked, ScriptedFiles};
+
+    let folder = std::env::temp_dir().join(format!("educraft-icon-folder-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a test folder");
+    std::fs::write(folder.join("Tiere.wcap"), b"").expect("a package file");
+    let files = std::sync::Arc::new(ScriptedFiles::answering([Picked::Paths(vec![folder.clone()])]));
+    let mut h = crate::test_harness::harness_with(
+        Session::with_new(),
+        Services::default(),
+        Harness::<SlideApp>::builder().with_size(egui::vec2(1440.0, 900.0)),
+        move |platform| platform.host = platform.host.with_files(files),
+    );
+    let before = h.state().icon_library.folder_summary();
+    open_folders(&mut h);
+    browse(&h, 1);
+    h.run_steps(5);
+    assert_eq!(h.state().ui.icon_library_folder.as_deref(), folder.to_str());
+    assert!(h.query_by_label("1 Paket gefunden").is_some());
+    std::fs::write(folder.join("Obst.wcap"), b"").expect("a second package file");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Neu einlesen").click_accesskit();
+    h.run_steps(3);
+    let reread = h.query_by_label("2 Pakete gefunden").is_some();
+    std::fs::remove_dir_all(&folder).expect("the test folder is removed");
+    assert!(reread, "the button reads the folder again");
+    request(&mut h, "ui.dialog.cancel", json!({"dialog": "top"}));
+    h.run_steps(3);
+    assert!(h.state().ui.icon_library_folder.is_none());
+    assert_eq!(h.state().icon_library.folder_summary(), before);
 }
 
 /// Omitting any editing setting from the live writer or the opening snapshot loses either its preview or its rollback.
@@ -226,8 +270,9 @@ fn the_sign_folder_check_lists_pictures_that_cannot_appear() {
     std::fs::write(folder.join("Haus.png"), b"no picture").expect("a damaged picture");
     let mut h = harness(Session::with_new(), Services::default());
     h.state_mut().ui.sign_library = folder.to_str().map(str::to_owned);
-    h.state_mut().open_dialog("signLibraryCheck", json!({}));
-    h.run_steps(3);
+    open_folders(&mut h);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Ordner prüfen").click_accesskit();
+    h.run_steps(4);
     let listed = h.query_all_by_label_contains("Haus.png").next().is_some();
     let removed = std::fs::remove_dir_all(&folder);
     assert!(listed, "the damaged picture is named");
