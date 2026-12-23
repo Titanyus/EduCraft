@@ -33,7 +33,7 @@ Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → G
 
 Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Im Tab **Gebärden** kannst du unter **Schrift** die Schriftart auswählen, die Größe auswählen oder eintippen und Schriftfarbe und Textmarkerfarbe festlegen. Dazu kommen Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen und das Löschen der Formatierung. Unter **Ausrichtung** findest du linksbündig, zentriert, rechtsbündig und Blocksatz.
 
-Am ausgewählten Objekt erscheint ein Werkzeugfenster. Unter **Direkteingabe** kannst du mehrzeilig weiterschreiben. Die Folie zeigt den Text sofort. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
+Am ausgewählten Objekt erscheint ein Werkzeugfenster. Schreibe direkt auf der Folie weiter, ein Doppelklick setzt den Cursor. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
 
 Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abstand zwischen Bild und Text stehen zusammen. Klicke für eine genaue Eingabe auf den Zahlenwert. 100 % Zeilenabstand entspricht 5 pt zusätzlichem Platz zwischen zwei vollständigen Wort-Bild-Zeilen. Der Abstand zwischen Bild und Text beträgt anfangs 25 % der jeweiligen Schriftgröße. Bei 16 pt sind das 4 pt, bei 32 pt sind es 8 pt. Die unabhängige Bildskalierung ändert diesen Abstand nicht. Beim Einstellen bleibt das Werkzeugfenster an seinem Platz.
 
@@ -95,4 +95,5 @@ Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen
 - „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.
 - Bilder und Text stehen senkrecht mittig im Objekt, auch in einem größer gezogenen Rahmen. Der Eckradius des Rahmens bleibt bei jeder Rahmengröße gleich (Standard 12 pt) und lässt sich in der Werkzeugpalette einstellen (`cornerRadius`).
 - Die Linienstärke des Rahmens steht neben dem Eckradius (`frameWidth`) und geht mit nach PowerPoint.
+- Die Werkzeugpalette zeigt Symbole statt Beschriftungen, der Name erscheint beim Zeigen. Werte ändern sich durch Tippen, mit den Pfeilen oder durch Ziehen mit der Maus auf Symbol oder Feld. Die Folie folgt sofort, ein Zug ist ein Schritt für „Rückgängig“.
 - **Gebärden → Gebärdentext** ohne markiertes Textfeld legt einen leeren Gebärdentext mit Cursor an, ein leeres Textfeld wird dazu umgewandelt. Die Bilder erscheinen beim Tippen.

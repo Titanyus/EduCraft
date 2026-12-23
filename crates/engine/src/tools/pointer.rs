@@ -201,6 +201,17 @@ impl Session {
         }
     }
 
+    /// Everything run until [`end_live_edit`](Self::end_live_edit) becomes one undo step named `label`: a value
+    /// dragged in a field, whose steps show on the slide at once. Calling it again changes nothing.
+    pub fn begin_live_edit(&mut self, label: &str) {
+        self.begin(label);
+    }
+
+    /// Ends the live edit `label`. Another interaction that is running goes on.
+    pub fn end_live_edit(&mut self, label: &str) {
+        self.commit_named(label);
+    }
+
     fn commit(&mut self) {
         if let Some(st) = self.active_mut()
             && let Some(i) = st.interaction.take()

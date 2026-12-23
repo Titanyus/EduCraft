@@ -241,7 +241,7 @@ fn sign_ribbon_formats_the_selected_native_object() {
 }
 
 #[test]
-fn sign_live_input_updates_images_without_moving_controls() {
+fn typing_updates_images_without_moving_the_sign_tools() {
     let path = std::env::temp_dir().join(format!("educraft-live-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
     let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
@@ -252,7 +252,7 @@ fn sign_live_input_updates_images_without_moving_controls() {
     h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
     h.run_steps(5);
     let anchor = h.get_by_label("Gebärdentext bearbeiten").rect();
-    h.get_by_role_and_label(Role::MultilineTextInput, "Direkteingabe").click();
+    h.state_mut().run("text.edit", json!({})).unwrap();
     h.run_steps(2);
     h.event(Event::Text(" Äpfel ".into()));
     h.run_steps(25);
@@ -273,7 +273,7 @@ fn keys_in_the_sign_tools_stay_in_their_field() {
     h.run_steps(5);
     let zoom = h.state().canvas_view.zoom;
     let shapes = h.state().session.active().unwrap().shapes().len();
-    let fields = [(Role::MultilineTextInput, "Direkteingabe"), (Role::SpinButton, "Schriftgröße")];
+    let fields = [(Role::SpinButton, "Bildgröße"), (Role::SpinButton, "Schriftgröße")];
     for (role, label) in fields {
         h.get_by_role_and_label(role, label).click();
         h.run_steps(2);
@@ -289,7 +289,38 @@ fn keys_in_the_sign_tools_stay_in_their_field() {
         assert!((h.state().canvas_view.zoom - zoom).abs() < 1e-9, "{label}");
     }
     let st = h.state().session.active().unwrap();
-    assert_eq!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().text, "fro");
+    assert_eq!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().text, "Brot");
+}
+
+#[test]
+fn dragging_a_sign_value_shows_at_once_and_is_one_undo_step() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160, "framed": true})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(5);
+    let radius = |h: &egui_kittest::Harness<'_, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().corner_radius
+    };
+    let steps = |h: &egui_kittest::Harness<'_, SlideApp>| h.state().session.active().unwrap().history.undo.len();
+    let (first, before) = (radius(&h), steps(&h));
+    let at = h.get_by_role_and_label(Role::SpinButton, "Eckradius").rect().left_center() + egui::vec2(12.0, 0.0);
+    h.hover_at(at);
+    h.run_steps(2);
+    h.drag_at(at);
+    h.run_steps(2);
+    let mut seen = vec![first];
+    for x in [15.0, 30.0, 45.0] {
+        h.hover_at(at + egui::vec2(x, 0.0));
+        h.run_steps(2);
+        seen.push(radius(&h));
+    }
+    h.drop_at(at + egui::vec2(45.0, 0.0));
+    h.run_steps(3);
+    assert!(seen.windows(2).skip(1).all(|pair| pair[0] < pair[1]), "{seen:?}");
+    assert_eq!(steps(&h), before + 1);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(radius(&h), first);
 }
 
 #[test]
@@ -392,13 +423,15 @@ fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut h = crate::test_harness::harness(s, Services::default());
     h.run_steps(3);
     h.get_by_label("Gebärdentext bearbeiten");
-    let plus = h.get_by_role_and_label(Role::Button, "+ Schriftgröße erhöhen").rect();
-    let minus = h.get_by_role_and_label(Role::Button, "− Schriftgröße verringern").rect();
     for label in ["Schriftgröße", "Zeilenabstand", "Abstand Bild–Text", "Bildgröße", "Wortabstand"] {
-        h.get_by_role_and_label(Role::Label, label);
-        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("+ {label} erhöhen")).rect().right(), plus.right());
-        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("− {label} verringern")).rect().left(), minus.left());
+        h.get_by_role_and_label(Role::SpinButton, label);
     }
+    // The upper arrow at the end of a field steps its value up.
+    let field = h.get_by_role_and_label(Role::SpinButton, "Wortabstand").rect();
+    click(&mut h, field.right_top() + egui::vec2(-8.0, 6.0));
+    h.run_steps(3);
+    let st = h.state().session.active().unwrap();
+    assert!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().word_spacing > 1.0);
     let st = h.state().session.active().unwrap();
     let shape = st.shape(st.selection.shapes[0]).unwrap();
     let x = shape.xfrm.unwrap();
