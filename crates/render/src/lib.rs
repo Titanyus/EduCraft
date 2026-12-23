@@ -57,8 +57,11 @@ pub use morph_text::TextMorph;
 pub use pattern::{is_fg as pattern_is_fg, presets as pattern_presets, tile as pattern_tile};
 pub use placed::{Placed, PlacedLink, PlacedShape, PlacedText, place_master_texts, place_slide, place_slide_with, text_outline};
 pub use table::cell_body as table_cell_body;
+pub use table::cell_pictures as table_cell_pictures;
 pub use table::cell_rects as table_cell_rects;
+pub use table::picture_boxes as table_picture_boxes;
 pub use table::row_heights as table_row_heights;
+pub use table::sign_layouts as table_sign_layouts;
 pub use transition::{SlideParts, composite_transition, render_transition};
 
 mod geometry;

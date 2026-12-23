@@ -144,6 +144,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         }
         if !app.anim_preview_active() {
             sign_tools::show_missing(app, ui, &space);
+            sign_tools::show_cell_pictures(app, ui, &space);
             if !leaving {
                 sign_tools::show(app, ui, &space);
             }

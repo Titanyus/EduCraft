@@ -973,3 +973,133 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
         .collect();
     assert!(clashes.is_empty(), "egui reported id clashes: {clashes:?}");
 }
+
+#[test]
+fn a_sign_table_is_typed_in_grows_by_rows_and_takes_several_signs_per_word() {
+    let path = std::env::temp_dir().join(format!("educraft-table-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    for (name, shade) in [("Nuss", 10), ("Creme", 80), ("Zutaten", 120)] {
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [shade, 140, 20, 255].repeat(16) }.to_png();
+        std::fs::write(path.join(format!("{name}.png")), png).unwrap();
+    }
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Rezeptseite").click();
+    h.run_steps(4);
+    let id = h.state().session.active().unwrap().selection.shapes[0];
+    let sign = |h: &Harness<'static, SlideApp>, row: usize| {
+        let st = h.state().session.active().unwrap();
+        st.shape(id).unwrap().sign_at(Some((row, 1))).unwrap().clone()
+    };
+    h.get_by_role_and_label(Role::Button, "Bild einfügen, Zeile 1");
+    // A new row is ready for its sentence.
+    h.get_by_role_and_label(Role::Button, "Zeile darunter einfügen").click();
+    h.run_steps(4);
+    h.event(Event::Text("Zutaten Nusscreme".into()));
+    h.run_steps(25);
+    assert_eq!(sign(&h, 3).text, "Zutaten Nusscreme");
+    assert_eq!(sign(&h, 3).annotations.len(), 1);
+    assert!(h.state().session.active().unwrap().selection.text.is_some(), "the lookup must not end typing");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    let word = "Gebärden zur Auswahl · Nusscreme";
+    h.get_by_role_and_label(Role::Button, &format!("{word}, keine Gebärde gefunden")).click();
+    h.run_steps(3);
+    let pick = |h: &mut Harness<'static, SlideApp>, query: &str, name: &str| {
+        h.get_by_label("Gebärden suchen").click();
+        h.run_steps(2);
+        h.event(Event::Text(query.into()));
+        h.run_steps(14);
+        h.get_by_role_and_label(Role::Button, name).click();
+        h.run_steps(4);
+    };
+    pick(&mut h, "Nuss", "Nuss");
+    h.get_by_role_and_label(Role::Button, word).click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "+ Weitere Gebärde daneben").click();
+    h.run_steps(2);
+    pick(&mut h, "Creme", "Creme");
+    let ids = |sign: &deckcraft_model::SignText| sign.annotations[1].pictures.iter().map(|p| p.sign_id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&sign(&h, 3)), ["Nuss.png", "Creme.png"]);
+    h.get_by_role_and_label(Role::Button, word).click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "× Nuss entfernen").click();
+    h.run_steps(3);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(ids(&sign(&h, 3)), ["Creme.png"]);
+}
+
+#[test]
+fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed() {
+    let path = std::env::temp_dir().join(format!("educraft-cover-{}", std::process::id()));
+    let folder = |name: &str, pictures: &[(&str, u8, usize, usize)]| {
+        let folder = path.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (word, shade, w, h) in pictures {
+            let png = deckcraft_render::Image { width: *w as u32, height: *h as u32, pixels: [*shade, 140, 60, 255].repeat(w * h) }.to_png();
+            std::fs::write(folder.join(format!("{word}.png")), png).unwrap();
+        }
+        folder.to_string_lossy().into_owned()
+    };
+    let signs = folder("signs", &[("Zutaten", 200, 9, 10), ("Mehl", 120, 9, 10)]);
+    let pictures = folder("pictures", &[("Mehl", 20, 14, 10), ("Löffel", 80, 14, 10)]);
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(signs);
+    h.state_mut().ui.picture_library = Some(pictures);
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Rezept-Deckblatt").click();
+    h.run_steps(4);
+    let id = h.state().session.active().unwrap().selection.shapes[0];
+    let table = |h: &Harness<'static, SlideApp>| match &h.state().session.active().unwrap().shape(id).unwrap().kind {
+        deckcraft_model::ShapeKind::Table(table) => table.clone(),
+        other => panic!("no table: {other:?}"),
+    };
+    // The caret waits in the heading, and Tab goes on to the first field.
+    h.event(Event::Text("Zutaten".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    h.event(Event::Text("170g Mehl".into()));
+    h.run_steps(25);
+    let field = table(&h).cell(1, 0).unwrap().clone();
+    assert_eq!(field.plain_text(), "170g Mehl");
+    assert_eq!(field.sign_text.as_ref().unwrap().annotations.len(), 1);
+    let found = field.picture.unwrap().media;
+    assert!(found.is_some());
+    assert_eq!(table(&h).cell(0, 0).unwrap().sign_text.as_ref().unwrap().annotations.len(), 1);
+    // A fifth field begins a row of its own and can be typed in right away.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    for _ in 0..3 {
+        h.get_by_role_and_label(Role::Button, "Feld nach hinten").click();
+        h.run_steps(3);
+    }
+    assert_eq!(table(&h).cell(1, 3).unwrap().plain_text(), "170g Mehl");
+    h.get_by_role_and_label(Role::Button, "Feld hinzufügen").click();
+    h.run_steps(3);
+    h.event(Event::Text("Salz".into()));
+    h.run_steps(25);
+    assert_eq!(table(&h).cell(2, 0).unwrap().plain_text(), "Salz");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    // The folder offers other pictures for a field.
+    h.get_by_role_and_label(Role::Button, "Bild einfügen, Feld 5").click();
+    h.run_steps(14);
+    h.get_by_label("Nichts Passendes gefunden.");
+    h.get_by_label("Im Bilder-Ordner suchen").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(Event::Text("Löf".into()));
+    h.run_steps(14);
+    h.get_by_role_and_label(Role::Button, "Löffel").click();
+    h.run_steps(4);
+    let chosen = table(&h).cell(2, 0).unwrap().picture.clone().unwrap();
+    assert!(chosen.media.is_some() && chosen.media != found && chosen.found_for.is_none());
+    h.get_by_role_and_label(Role::Button, "Feld entfernen").click();
+    h.run_steps(4);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(table(&h).n_rows(), 2);
+}

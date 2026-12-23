@@ -24,6 +24,8 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     row.group(RibbonGroup::new("signs", tl!("Gebärdentext"), Icon::TextBox.id().into()), |ui| {
         for (command, label, icon, on) in [
             (CommandRef::new("app.convertSignText"), tl!("Gebärdentext"), Icon::TextBox, desktop),
+            (CommandRef::new("signtable.create"), tl!("Rezeptseite"), Icon::Table, true),
+            (CommandRef::new("signcover.create"), tl!("Rezept-Deckblatt"), Icon::Grid, true),
             (CommandRef::new("arrange.frameSelection"), tl!("Auswahl einrahmen"), Icon::SignFrame, true),
             (CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})), tl!("Icon-Bibliothek"), Icon::Icons, desktop),
         ] {

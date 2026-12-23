@@ -921,6 +921,8 @@ fn cell_from(c: cd_table::Cell) -> dm_table::Cell {
         vertical: c.vertical.map(text_dir_from),
         anchor_ctr: c.anchor_ctr,
         horz_overflow: c.horz_overflow.map(text_overflow_from),
+        sign_text: None,
+        picture: None,
     }
 }
 

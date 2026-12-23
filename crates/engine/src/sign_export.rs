@@ -1,6 +1,9 @@
 //! Sign text for PowerPoint, which has no such object: every sign text becomes a group of ordinary
 //! pictures and text boxes that stands where the sign text stood.
 //!
+//! A table keeps its rows and lines as an ordinary table; its signs, words and cell pictures lie on
+//! top of it in one group, because PowerPoint takes no pictures into cells.
+//!
 //! The split is one-way and works on a copy, so the open presentation keeps its sign text.
 
 use std::sync::Arc;
@@ -9,7 +12,8 @@ use deckcraft_geom::{Rect, Xfrm};
 use deckcraft_model::resolve::Ctx;
 use deckcraft_model::style::PictureFill;
 use deckcraft_model::text::{Align, TextBody};
-use deckcraft_model::{Fill, Geom, Line, Presentation, Shape, ShapeId, ShapeKind, walk};
+use deckcraft_model::{Fill, Geom, Line, MediaId, Presentation, Shape, ShapeId, ShapeKind, SignText, walk};
+use deckcraft_render::sign_text::Layout;
 
 use crate::cmd::NO_ID_SPACE;
 use crate::cmd::reuse::scale_text;
@@ -27,10 +31,10 @@ pub fn splits_sign_text(format: &str) -> bool {
     matches!(format, "pptx" | "potx" | "ppsx")
 }
 
-/// How many sign texts `doc` holds, on slides, layouts and masters.
+/// How many sign texts and tables with signs or picture cells `doc` holds, on slides, layouts and masters.
 pub fn count(doc: &Presentation) -> usize {
     let mut n = 0;
-    let mut add = |shapes| walk(shapes, &mut |shape, _| n += usize::from(shape.sign_text.is_some()));
+    let mut add = |shapes| walk(shapes, &mut |shape, _| n += usize::from(shape.has_sign_content()));
     for slide in &doc.slides {
         add(&slide.shapes);
     }
@@ -87,14 +91,14 @@ pub fn split(doc: &Presentation) -> Result<Option<Presentation>> {
 
 fn has_sign_text(shapes: &[Shape]) -> bool {
     let mut found = false;
-    walk(shapes, &mut |shape, _| found |= shape.sign_text.is_some());
+    walk(shapes, &mut |shape, _| found |= shape.has_sign_content());
     found
 }
 
 fn split_shapes(ctx: &Ctx, shapes: &[Shape], next_id: &mut dyn FnMut() -> Result<ShapeId>) -> Result<Vec<Shape>> {
     let mut split = Vec::new();
     walk(shapes, &mut |shape, _| {
-        if shape.sign_text.is_some() {
+        if shape.has_sign_content() {
             split.push(shape.id);
         }
     });
@@ -107,7 +111,7 @@ fn split_shapes(ctx: &Ctx, shapes: &[Shape], next_id: &mut dyn FnMut() -> Result
 /// but not their font sizes, so the text sizes take it on here.
 fn split_in(
     ctx: &Ctx,
-    shapes: &mut [Shape],
+    shapes: &mut Vec<Shape>,
     scale: (f64, f64),
     depth: usize,
     split: &[ShapeId],
@@ -116,9 +120,14 @@ fn split_in(
     if depth > MAX_DEPTH {
         return Ok(());
     }
-    for shape in shapes {
+    let mut overlays = Vec::new();
+    for (i, shape) in shapes.iter_mut().enumerate() {
         if shape.sign_text.is_some() {
             *shape = group(ctx, shape, scale, next_id)?;
+            continue;
+        }
+        if shape.has_sign_content() {
+            overlays.push((i + 1, table_overlay(ctx, shape, scale, next_id)?));
             continue;
         }
         let frame = shape.xfrm;
@@ -138,7 +147,45 @@ fn split_in(
             _ => {}
         }
     }
+    for (at, overlay) in overlays.into_iter().rev() {
+        shapes.insert(at, overlay);
+    }
     Ok(())
+}
+
+/// Turn the table `shape` into an ordinary one and return the group that shows its signs, words
+/// and pictures on top. The rows keep the height they are drawn at.
+fn table_overlay(ctx: &Ctx, shape: &mut Shape, scale: (f64, f64), next_id: &mut dyn FnMut() -> Result<ShapeId>) -> Result<Shape> {
+    let ShapeKind::Table(table) = &mut shape.kind else { return Ok(Shape::default()) };
+    let heights = deckcraft_render::table_row_heights(ctx, table, &deckcraft_text::NoFields);
+    let mut children = Vec::new();
+    for (media, rect) in deckcraft_render::table_cell_pictures(ctx, table) {
+        children.push(picture_shape(next_id()?, "Bild", "", media, rect));
+    }
+    for (_, cell, sign, layout) in deckcraft_render::table_sign_layouts(ctx, table) {
+        let place = |r: Rect| r + cell.origin().to_vec2();
+        children.extend(pieces(sign, &layout, place, scale, next_id)?);
+    }
+    for (row, height) in table.rows.iter_mut().zip(&heights) {
+        row.height = *height;
+        for cell in &mut row.cells {
+            cell.sign_text = None;
+            cell.picture = None;
+        }
+    }
+    let (w, h) = (table.width(), heights.iter().sum());
+    let old = shape.xfrm.unwrap_or_default();
+    let frame = Xfrm { w, h, ..old };
+    shape.xfrm = Some(frame);
+    Ok(Shape {
+        id: next_id()?,
+        name: "Gebärden".into(),
+        xfrm: Some(frame),
+        kind: ShapeKind::Group { children, child: Xfrm::new(0.0, 0.0, w, h) },
+        hidden: shape.hidden,
+        locked: shape.locked,
+        ..Default::default()
+    })
 }
 
 fn ratio(a: f64, b: f64) -> f64 {
@@ -153,7 +200,7 @@ fn group(ctx: &Ctx, shape: &Shape, scale: (f64, f64), next_id: &mut dyn FnMut() 
     let layout = deckcraft_render::sign_text::layout(ctx, sign);
     let frame = shape.xfrm.unwrap_or_else(|| Xfrm::new(0.0, 0.0, layout.width, layout.height));
     let (sx, sy) = (ratio(frame.w, layout.width), ratio(frame.h, layout.height));
-    let place = |r: Rect| Xfrm::new(r.x0 * sx, r.y0 * sy, r.width() * sx, r.height() * sy);
+    let place = |r: Rect| Rect::new(r.x0 * sx, r.y0 * sy, r.x1 * sx, r.y1 * sy);
 
     let mut children = Vec::new();
     let bare = matches!(shape.fill, Some(Fill::None)) && shape.line == Some(Line::none()) && shape.effects.is_none();
@@ -171,34 +218,7 @@ fn group(ctx: &Ctx, shape: &Shape, scale: (f64, f64), next_id: &mut dyn FnMut() 
             ..Default::default()
         });
     }
-    for (media, rect) in &layout.pictures {
-        let word = layout.words.iter().find(|(_, word)| word.contains(rect.center())).and_then(|(range, _)| sign.text.get(range.clone()));
-        children.push(Shape {
-            id: next_id()?,
-            name: "Gebärde".into(),
-            descr: word.unwrap_or_default().to_owned(),
-            xfrm: Some(place(*rect)),
-            kind: ShapeKind::Picture { fill: PictureFill { media: *media, ..Default::default() } },
-            geom: Geom::preset("rect"),
-            ..Default::default()
-        });
-    }
-    for label in &layout.labels {
-        // Where the word is drawn, which its own box need not start with.
-        let Some(line) = label.text.lines.first() else { continue };
-        let rect = Rect::new(label.x + line.extent.0, label.y + line.top, label.x + line.extent.1, label.y + line.bottom);
-        children.push(Shape {
-            id: next_id()?,
-            name: "Wort".into(),
-            xfrm: Some(place(rect)),
-            geom: Geom::preset("rect"),
-            text_box: true,
-            fill: Some(Fill::None),
-            line: Some(Line::none()),
-            text: Some(label_body(&label.body, (sx * scale.0, sy * scale.1))),
-            ..Default::default()
-        });
-    }
+    children.extend(pieces(sign, &layout, place, (sx * scale.0, sy * scale.1), next_id)?);
     Ok(Shape {
         id: shape.id,
         name: shape.name.clone(),
@@ -214,6 +234,60 @@ fn group(ctx: &Ctx, shape: &Shape, scale: (f64, f64), next_id: &mut dyn FnMut() 
         tags: shape.tags.clone(),
         ..Default::default()
     })
+}
+
+fn boxed(r: Rect) -> Xfrm {
+    Xfrm::new(r.x0, r.y0, r.width(), r.height())
+}
+
+fn picture_shape(id: ShapeId, name: &str, descr: &str, media: MediaId, rect: Rect) -> Shape {
+    Shape {
+        id,
+        name: name.into(),
+        descr: descr.into(),
+        xfrm: Some(boxed(rect)),
+        kind: ShapeKind::Picture { fill: PictureFill { media, ..Default::default() } },
+        geom: Geom::preset("rect"),
+        ..Default::default()
+    }
+}
+
+/// The pictures and words of a laid out sign text as shapes of their own. `place` maps the layout to
+/// the group they go in, `scale` is what text sizes are scaled by.
+fn pieces(
+    sign: &SignText,
+    layout: &Layout,
+    place: impl Fn(Rect) -> Rect,
+    scale: (f64, f64),
+    next_id: &mut dyn FnMut() -> Result<ShapeId>,
+) -> Result<Vec<Shape>> {
+    let mut out = Vec::new();
+    for (media, rect) in &layout.pictures {
+        let word = layout
+            .signs
+            .iter()
+            .chain(&layout.words)
+            .find(|(_, word)| word.contains(rect.center()))
+            .and_then(|(range, _)| sign.text.get(range.clone()));
+        out.push(picture_shape(next_id()?, "Gebärde", word.unwrap_or_default(), *media, place(*rect)));
+    }
+    for label in &layout.labels {
+        // Where the word is drawn, which its own box need not start with.
+        let Some(line) = label.text.lines.first() else { continue };
+        let rect = Rect::new(label.x + line.extent.0, label.y + line.top, label.x + line.extent.1, label.y + line.bottom);
+        out.push(Shape {
+            id: next_id()?,
+            name: "Wort".into(),
+            xfrm: Some(boxed(place(rect))),
+            geom: Geom::preset("rect"),
+            text_box: true,
+            fill: Some(Fill::None),
+            line: Some(Line::none()),
+            text: Some(label_body(&label.body, scale)),
+            ..Default::default()
+        });
+    }
+    Ok(out)
 }
 
 /// The label's text for its own text box. It is centred, so a word that comes out wider or

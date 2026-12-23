@@ -49,6 +49,37 @@ Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF z
 
 Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die Grundformsuche ist in [LIBRARY.md](LIBRARY.md#deutsche-flexionsformen) beschrieben.
 
+## Rezeptseite
+
+**Gebärden → Rezeptseite** fügt eine Tabelle mit zwei Spalten ein. Sie bleibt ein einziges Objekt.
+
+- Links nimmt jedes Feld ein eigenes Bild auf. Klicke auf **Bild einfügen**. Bei ausgewählter Tabelle ändert ein Klick das Bild, das × entfernt es. Das Bild wird vollständig und unverzerrt gezeigt.
+- Rechts schreibst du mit einem Doppelklick in das Feld. Nach kurzer Tipp-Pause erscheinen die Gebärden über den Wörtern. Mit Tab geht es in die nächste Zeile, in der letzten Zeile kommt eine neue dazu.
+- Ein Klick auf ein Wort der ausgewählten Tabelle öffnet die Gebärdenauswahl wie beim Gebärdentext.
+- Das Werkzeugfenster fügt über und unter der genannten Zeile eine neue ein oder löscht sie. Bildgröße, Abstände und Schriftgröße gelten für die ganze Tabelle.
+- Linien und Spaltenbreiten änderst du wie bei jeder Tabelle. Felder lassen sich hier nicht verbinden oder teilen.
+
+In der Gebärdenauswahl setzt **+ Weitere Gebärde daneben** die nächste gewählte Gebärde neben die vorhandene, etwa Nuss und Creme über „Nusscreme“. Das gilt auch im Gebärdentext. Ein Wort kann bis zu acht Gebärden haben.
+
+In PowerPoint wird daraus eine gewöhnliche Tabelle. Bilder, Gebärden und Wörter liegen als Gruppe darüber.
+
+Die CLI verwendet `signtable.create` und `signtable.picture`. Die Befehle `signtext.*` nehmen das Feld als `cell` an, zum Beispiel `[0, 1]`.
+
+## Rezept-Deckblatt
+
+**Gebärden → Rezept-Deckblatt** fügt eine Überschrift und darunter Felder in Reihen zu höchstens vier ein. Alles zusammen bleibt ein einziges Objekt.
+
+- Die Überschrift zeigt ihre Gebärden hinter dem Text, auch mehrere.
+- In jedem Feld steht unten zentriert das Wort, rechts darüber eine Gebärde und links oben das Bild. Mit Tab geht es ins nächste Feld, nach dem letzten kommt ein neues dazu.
+- Mengen wie „170g“ bleiben Text. Passen mehrere Wörter eines Feldes zu Gebärden, zeigt es die des längsten Wortes. Wählst du für ein anderes Wort eine Gebärde aus, tritt sie an ihre Stelle.
+- Das Bild kommt aus dem **Bilder-Ordner**, den du in den Einstellungen unter **Verzeichnisse** festlegst. Die Dateien heißen nach dem Gegenstand, etwa `Schneebesen.jpg`. Ändert sich das Wort, ändert sich auch das Bild. Ein selbst gewähltes Bild bleibt.
+- Ein Klick auf das Bild sucht im Bilder-Ordner oder fügt ein eigenes Bild ein. Ohne Bilder-Ordner öffnet sich gleich die Dateiauswahl.
+- Das Werkzeugfenster fügt Felder hinzu, entfernt und verschiebt sie. Bildgröße, Abstand und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
+
+In PowerPoint wird daraus wie bei der Rezeptseite eine gewöhnliche Tabelle mit einer Gruppe darüber.
+
+Die CLI verwendet `signcover.create`, `signcover.addField`, `signcover.removeField`, `signcover.moveField`, `signcover.set` und `signcover.findPictures`. Einzelne Bilder setzt `signtable.picture`.
+
 ## Icon-Bibliothek
 
 Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
