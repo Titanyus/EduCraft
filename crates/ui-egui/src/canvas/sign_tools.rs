@@ -1,10 +1,13 @@
 use std::ops::Range;
 
+use craft::behavior::EditEvent;
 use craft::ui::buttons::IconButton;
 use craft::ui::canvas::CanvasSpace;
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
+use craft::ui::form::Field;
+use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{UnitKind, Word};
-use craft::ui::text::{NumberField, TextField};
+use craft::ui::text::{NumberField, StepArrows, TextField};
 use deckcraft_engine::{Mods, PointerEvent, PointerKind};
 use deckcraft_geom::{Affine, Point};
 use deckcraft_model::{Shape, ShapeId, ShapeKind, SignAnnotation, SignText, SlideId, resolve::Ctx};
@@ -182,7 +185,7 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(305.0, 395.0);
+    let size = Vec2::new(262.0, 200.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
@@ -283,35 +286,49 @@ fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect) -> (Rect, Optio
     (shown.response.rect, picked)
 }
 
-/// One labelled number with − and + beside it; the changed value.
-fn setting(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, step: f64, unit: UnitKind) -> Option<f64> {
-    let mut changed = None;
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let height = ui.spacing().interact_size.y.max(21.0);
-            let button = |ui: &mut Ui, symbol: &str, action: &str| {
-                let name = format!("{label} {action}");
-                let response = ui.add_sized([24.0, height], egui::Button::new(symbol)).on_hover_text(&name);
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{symbol} {name}")));
-                response.clicked()
-            };
-            if button(ui, "+", "erhöhen") {
-                changed = Some((value + step).min(*range.end()));
-            }
-            ui.allocate_ui(Vec2::new(74.0, height), |ui| {
-                let field = NumberField::new(label.to_owned(), Bind::given(Some(value))).range(range.clone()).step(step).unit_kind(unit);
-                if let Some(typed) = field.id_salt(label).sizing(Sizing::FillWidth).show(ui).events.committed().copied().flatten() {
-                    changed = Some(typed);
-                }
-            });
-            if button(ui, "−", "verringern") {
-                changed = Some((value - step).max(*range.start()));
-            }
+/// The undo step of a value dragged in the tools.
+const LIVE: &str = "Gebärdentext anpassen";
+
+/// A number of the tools: its icon, name and value, and how arrows and a drag change it.
+struct Setting {
+    icon: Icon,
+    label: &'static str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    /// The change per point the pointer is dragged.
+    drag: f64,
+    unit: UnitKind,
+}
+
+impl Setting {
+    /// The value typed, stepped or dragged to. While the pointer drags, `live` is set and every value counts.
+    fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
+        let name = Word::plain(crate::i18n::t(self.label));
+        let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name);
+        let shown = ui.allocate_ui(Vec2::new(116.0, 24.0), |ui| {
+            Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
+                NumberField::new(name, Bind::given(Some(self.value)))
+                    .range(self.range.clone())
+                    .step(self.step)
+                    .scrub_step(self.drag)
+                    .scrub_by_label()
+                    .unit_kind(self.unit)
+                    .step_arrows(StepArrows::Trailing)
+                    .sizing(Sizing::FillWidth)
+                    .show(ui)
+                    .events
+                    .clone()
+            })
         });
-    });
-    changed.filter(|new| *new != value)
+        let events = shown.inner.inner?;
+        // A number being typed counts when it is committed: the "1" of "16" is no size yet.
+        let dragged = ui.input(|input| input.pointer.primary_down()) && matches!(events.last(), Some(EditEvent::Update { .. }));
+        *live |= dragged;
+        let cancelled = matches!(events.last(), Some(EditEvent::Cancel { .. }));
+        let new = if dragged || cancelled { events.value() } else { events.committed() };
+        new.copied().flatten().filter(|new| (new - self.value).abs() > 1e-9)
+    }
 }
 
 pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
@@ -319,6 +336,10 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let anchor_id = Id::unique("educraft.sign-anchor");
     let lookup_id = Id::unique(LOOKUP);
     update_signs(app, ui, lookup_id);
+    // The release shows its last value in this pass, so the step ends in the next one.
+    if !ui.input(|input| input.pointer.primary_down() || input.pointer.primary_released()) {
+        app.session.end_live_edit(LIVE);
+    }
     let current = (|| {
         let st = app.session.active()?;
         let [id] = st.selection.shapes.as_slice() else { return None };
@@ -339,11 +360,12 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         Some((
             Target { document: st.uid, slide: slide.id, shape: *id },
             sign.clone(),
+            shape.line.as_ref().and_then(|line| line.width).unwrap_or(1.0),
             screen_rect(deckcraft_geom::Rect::new(0.0, 0.0, x.w, x.h), transform, space),
             layout.words.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect::<Vec<_>>(),
         ))
     })();
-    let Some((target, sign, frame, words)) = current else {
+    let Some((target, sign, frame_width, frame, words)) = current else {
         ui.ctx().data_mut(|d| d.remove::<(Target, Pos2, Rect, Pos2)>(anchor_id));
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
@@ -368,63 +390,64 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         data.insert_temp(anchor_id, (target, frame.min, room, pos));
         pos
     });
-    let mut text = sign.text.clone();
     let mut to_text = false;
+    let mut live = false;
+    let mut font_size = None;
     let tools =
         egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_width(285.0);
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tl!("Gebärdentext bearbeiten")).clicked() {
+                    if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
                         app.open_dialog("signText", json!({"shapeId": target.shape}));
                     }
-                    let mut framed = sign.framed;
-                    if ui.checkbox(&mut framed, tl!("Rahmen")).changed() {
-                        change["framed"] = json!(framed);
+                    if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(sign.framed).show(ui).clicked() {
+                        change["framed"] = json!(!sign.framed);
                     }
                     to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
                 });
-                let size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.separator();
-                ui.strong("Text");
-                if let Some(size) = setting(ui, "Schriftgröße", size, 1.0..=4000.0, 1.0, UnitKind::Points) {
-                    // The size of the whole object, also while its text is being edited on the slide.
-                    let _ = app.run("text.exit", json!({}));
-                    let _ = app.run("format.size", json!({"size":size}));
-                }
-                let mut percent_setting = |ui: &mut Ui, key: &str, label: &str, factor: f64, min: f64, step: f64| {
-                    if let Some(percent) = setting(ui, label, factor * 100.0, min..=400.0, step, UnitKind::Percent) {
+                let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
+                let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
+                    let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
+                    if let Some(percent) = setting.show(ui, &mut live) {
                         change[key] = json!(percent / 100.0);
                     }
                 };
-                percent_setting(ui, "wordSpacing", "Wortabstand", sign.word_spacing, 0.0, 10.0);
-                percent_setting(ui, "lineSpacing", "Zeilenabstand", sign.line_spacing, 0.0, 10.0);
-                ui.separator();
-                ui.strong("Gebärdenbilder");
-                percent_setting(ui, "pictureScale", "Bildgröße", sign.picture_scale, 25.0, 10.0);
-                percent_setting(ui, "pictureGap", "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                ui.horizontal(|ui| {
+                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", sign.picture_scale, 25.0, 10.0);
+                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                });
+                ui.horizontal(|ui| {
+                    percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", sign.word_spacing, 0.0, 10.0);
+                    percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", sign.line_spacing, 0.0, 10.0);
+                });
+                let size = sign.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
+                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
                 if sign.framed {
                     ui.separator();
-                    ui.strong("Rahmen");
-                    if let Some(radius) = setting(ui, "Eckradius", sign.corner_radius, 0.0..=200.0, 1.0, UnitKind::Points) {
-                        change["cornerRadius"] = json!(radius);
-                    }
+                    ui.horizontal(|ui| {
+                        if let Some(radius) = points(Icon::CornerRadius, "Eckradius", sign.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
+                            change["cornerRadius"] = json!(radius);
+                        }
+                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 0.5..=20.0, 0.5, 0.1).show(ui, &mut live) {
+                            change["frameWidth"] = json!(width);
+                        }
+                    });
                 }
-                ui.separator();
-                ui.strong("Direkteingabe");
-                TextField::new(Word::plain("Direkteingabe"), Bind::bound(&mut text))
-                    .id(Id::unique(("sign-input", target)))
-                    .lines(3)
-                    .sizing(Sizing::FillWidth)
-                    .show(ui);
             });
         });
-    if text != sign.text {
-        change["text"] = json!(text);
-    }
     if to_text {
         let _ = app.run("signtext.toText", json!({"id": target.shape}));
         return;
+    }
+    if live {
+        app.session.begin_live_edit(LIVE);
+    }
+    if let Some(size) = font_size {
+        // The size of the whole object, also while its text is being edited on the slide.
+        let _ = app.run("text.exit", json!({}));
+        let _ = app.run("format.size", json!({"size": size}));
     }
     if change.as_object().is_some_and(|p| p.len() > 1) {
         let _ = app.run("signtext.set", change);

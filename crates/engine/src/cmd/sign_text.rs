@@ -30,7 +30,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext einfügen",
             [],
             None,
-            "{text, x?, y?, width?, framed?, cornerRadius?: pt, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
+            "{text?: without it an empty object opens for typing, x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
             has_slide,
             create
         ),
@@ -39,7 +39,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "In Gebärdentext umwandeln",
             [],
             None,
-            "{id?, framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?: a text box, an empty one opens for typing, framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -48,7 +48,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext bearbeiten",
             [],
             None,
-            "{id?, text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
@@ -406,12 +406,33 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     x.h = bounds.height * sy;
     shape.xfrm = Some(x);
     shape.geom = sign.outline(x.w, x.h);
-    shape.line = Some(if sign.framed { Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0) } else { Line::none() });
+    // A frame that is already there keeps its line.
+    if !sign.framed {
+        shape.line = Some(Line::none());
+    } else if !shape.sign_text.as_ref().is_some_and(|prior| prior.framed) {
+        shape.line = Some(Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0));
+    }
     shape.text = None;
     shape.text_box = false;
     shape.ph = None;
     shape.descr.clone_from(&sign.text);
     shape.sign_text = Some(sign);
+}
+
+/// The line width `frameWidth` asks for, which only a framed object has.
+fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
+    let Some(value) = p.get("frameWidth") else { return Ok(None) };
+    if !sign.framed {
+        return Err(bad(command, "Schalte zuerst den Rahmen ein."));
+    }
+    let width = value.as_f64().filter(|v| (0.5..=20.0).contains(v));
+    width.map(Some).ok_or_else(|| bad(command, "Die Linienstärke muss zwischen 0,5 und 20 pt liegen."))
+}
+
+fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
+    if let (Some(line), Some(width)) = (&mut shape.line, width) {
+        line.width = Some(width);
+    }
 }
 
 /// Write `sign` back to shape `id` on the current slide and refit its box.
@@ -440,8 +461,8 @@ fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
 
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
-    if st.selection.target != Target::Slides || p.get("text").is_none() {
-        return Err(bad(CREATE, "Gebärdentext benötigt eine Folie mit Text."));
+    if st.selection.target != Target::Slides {
+        return Err(bad(CREATE, "Gebärdentext ist auf Folien verfügbar."));
     }
     let mut sign = SignText {
         text: String::new(),
@@ -457,15 +478,32 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         corner_radius: SignText::default_corner_radius(),
     };
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
+    let frame_width = frame_width(p, &sign, CREATE)?;
+    let empty = sign.text.is_empty();
+    // Room for the first picture row, in the middle of the slide like a new text box.
+    let page = st.doc.slide_size;
+    let (left, top) = if empty { ((page.width - sign.width) / 2.0, page.height / 3.0) } else { (60.0, 60.0) };
     let mut shape = Shape {
         name: "Gebärdentext".into(),
         fill: Some(Fill::None),
-        xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(60.0), super::f64_param(p, "y").unwrap_or(60.0), 0.0, 0.0)),
+        xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(left), super::f64_param(p, "y").unwrap_or(top), 0.0, 0.0)),
         ..Default::default()
     };
     layout_shape(s, &mut shape, sign, CREATE, true)?;
+    set_frame_width(&mut shape, frame_width);
     let id = super::insert::add_shape(s, CREATE, shape, true)?;
+    if empty {
+        start_typing(s, id)?;
+    }
     Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+/// Put the caret into the empty sign text `id`.
+fn start_typing(s: &mut Session, id: ShapeId) -> Result<()> {
+    s.select(|_, sel| {
+        sel.shapes = vec![id];
+        sel.text = Some(crate::TextSel { shape: id, ..Default::default() });
+    })
 }
 
 fn convert(s: &mut Session, p: &Value) -> Result<Value> {
@@ -479,7 +517,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     if shape.ph.is_some() {
         super::edit::detach_on_slide(&st.doc, &st.selection, std::slice::from_mut(&mut shape));
     }
-    let body = shape.text.as_ref().filter(|body| !body.is_empty()).ok_or_else(|| bad(CONVERT, "Wähle ein Objekt mit Text aus."))?;
+    let body = shape.text.as_ref().ok_or_else(|| bad(CONVERT, "Wähle ein Textfeld aus."))?;
+    let empty = body.is_empty();
     let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(CONVERT, "Kein Folienlayout vorhanden."))?;
     let mut text = String::new();
     let mut styles = Vec::new();
@@ -488,6 +527,17 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             text.push('\n');
         }
         let align = resolve::para(&ctx, &shape, para).align;
+        let style = |start: usize, end: usize, props: &deckcraft_model::text::RunProps| {
+            let mut props = resolve::run(&ctx, &shape, para, props);
+            props.font = Some(resolve::font_family(&ctx, &props));
+            props.size = props.size.or(Some(18.0));
+            SignStyle { start, end, props, align }
+        };
+        if empty {
+            // Remember the look for what is typed next.
+            styles.push(style(0, 0, &para.end_props));
+            break;
+        }
         for r in &para.runs {
             let start = text.len();
             if matches!(r.kind, deckcraft_model::text::RunKind::Break) {
@@ -496,10 +546,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                 text.push_str(&r.text);
             }
             if start < text.len() {
-                let mut props = resolve::run(&ctx, &shape, para, &r.props);
-                props.font = Some(resolve::font_family(&ctx, &props));
-                props.size = props.size.or(Some(18.0));
-                styles.push(SignStyle { start, end: text.len(), props, align });
+                styles.push(style(start, text.len(), &r.props));
             }
         }
     }
@@ -529,6 +576,9 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
+    if empty {
+        start_typing(s, id)?;
+    }
     Ok(json!({"id": id, "unresolved": unresolved}))
 }
 
@@ -553,10 +603,12 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let mut sign = shape.sign_text.clone().ok_or_else(|| bad(SET, "Wähle ein Gebärdenobjekt aus."))?;
     let alphabet = alphabet(p, SET)?;
     let mut unresolved = options(&st.doc, p, &mut sign, SET)?;
+    let frame_width = frame_width(p, &sign, SET)?;
     if let Some(path) = super::str_param(p, "library") {
         unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, true))?;
     }
     layout_shape(s, &mut shape, sign, SET, p.get("width").is_some())?;
+    set_frame_width(&mut shape, frame_width);
     replace(s, shape, SET)?;
     Ok(json!({"id": id, "unresolved": unresolved}))
 }
@@ -888,6 +940,37 @@ mod tests {
             let (above, below) = (top - x.y, x.y + x.h - bottom);
             assert!((above - below).abs() < 3.0, "{above} above, {below} below");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_frame_line_keeps_its_width_and_reaches_powerpoint() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel"}))?;
+        assert!(s.execute(SET, &json!({"frameWidth": 4})).is_err(), "there is no frame yet");
+        s.execute(SET, &json!({"framed": true, "frameWidth": 4}))?;
+        s.execute(SET, &json!({"text": "Apfel Brot"}))?;
+        s.execute("shape.resize", &json!({"h": 300}))?;
+        let split = crate::sign_export::split(&s.doc()?.doc)?.ok_or_else(|| bad(SET, "nothing split"))?;
+        let mut widths = Vec::new();
+        for slide in &split.slides {
+            deckcraft_model::walk(&slide.shapes, &mut |sh, _| widths.extend(sh.line.as_ref().and_then(|line| line.width)));
+        }
+        assert_eq!(widths, [4.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_text_box_becomes_sign_text_ready_for_typing() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute("insert.textBox", &json!({}))?;
+        s.execute("format.size", &json!({"size": 30}))?;
+        let converted = s.execute(CONVERT, &json!({}))?["id"].clone();
+        s.execute("text.insert", &json!({"text": "Apfel"}))?;
+        let sign = sign(&s)?;
+        assert_eq!(sign.text, "Apfel");
+        assert_eq!(sign.styles.first().and_then(|style| style.props.size), Some(30.0));
+        assert_eq!(json!(s.doc()?.selection.shapes), json!([converted]));
         Ok(())
     }
 
