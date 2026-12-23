@@ -2,7 +2,7 @@
 
 use deckcraft_geom::Rect;
 use deckcraft_model::{
-    MediaId, Shape, SignPicture, SignStyle, SignText,
+    MediaId, Shape, SignArrangement, SignPicture, SignStyle, SignText,
     resolve::Ctx,
     text::{Align, Run, TextBody},
 };
@@ -17,6 +17,9 @@ const LINE_GAP: f64 = 5.0;
 /// descender: the same for every word, so typing a `g` does not move the text.
 const CAP_HEIGHT: f64 = 0.72;
 const DESCENT: f64 = 0.1;
+/// The margin of a card and the least height it keeps for its pictures.
+const CARD_MARGIN: f64 = 7.2;
+const CARD_ROOM: f64 = 48.0;
 pub const MAX_TEXT_BYTES: usize = 8_192;
 pub const MAX_PICTURES_PER_ANNOTATION: usize = 8;
 
@@ -29,6 +32,11 @@ pub struct Layout {
     pub labels: Vec<Label>,
     /// The drawn sign pictures in layout coordinates.
     pub pictures: Vec<(MediaId, Rect)>,
+    /// Signs that stand apart from their word: its byte range and the box of its pictures. A card
+    /// without a sign names the place where it would stand.
+    pub signs: Vec<(std::ops::Range<usize>, Rect)>,
+    /// The room a card leaves for the picture of its cell.
+    pub picture_box: Option<Rect>,
     rows: Vec<Row>,
 }
 
@@ -318,11 +326,99 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
 
 /// `sign` in a table cell of this size: the cell gives the width, and the least height to fill.
 pub fn cell_layout(ctx: &Ctx, sign: &SignText, width: f64, height: f64) -> Layout {
-    layout_in(ctx, sign, if width.is_finite() { width.clamp(2.0 * PAD, 4000.0) } else { 360.0 }, height)
+    let width = if width.is_finite() { width.clamp(2.0 * PAD, 4000.0) } else { 360.0 };
+    match sign.arrangement {
+        SignArrangement::Above => layout_in(ctx, sign, width, height),
+        SignArrangement::Behind => layout_behind(ctx, sign, width, height),
+        SignArrangement::Card => layout_card(ctx, sign, width, height),
+    }
+}
+
+/// The font size `sign` begins with.
+fn first_size(sign: &SignText) -> f64 {
+    style_near(sign, 0).and_then(|style| style.props.size).unwrap_or(16.0).clamp(1.0, 4000.0)
+}
+
+/// Text with its signs in a row behind the last line.
+fn layout_behind(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout {
+    let mut out = layout_in(ctx, sign, width, min_height);
+    let shown = || sign.annotations.iter().filter(|a| !a.hidden && !a.pictures.is_empty());
+    let font = first_size(sign);
+    let Some(last) = out.rows.last().filter(|_| shown().next().is_some()) else { return out };
+    let bottom = last.baseline + DESCENT * font;
+    let text_end = out.labels.get(last.labels.clone()).and_then(<[Label]>::last).map_or(PAD, |label| label.x + label.text.content_width);
+    let mut x = text_end + font * 0.4;
+    let natural = font * PICTURE_TO_FONT * scale_or_default(sign.picture_scale, 0.25);
+    let pictures = || shown().flat_map(|a| a.pictures.iter().take(MAX_PICTURES_PER_ANNOTATION));
+    let gaps = PICTURE_GAP * pictures().count().saturating_sub(1) as f64;
+    let wide = pictures().map(|p| picture_width(p, natural)).sum::<f64>();
+    let height = natural * ((width - PAD - x - gaps).max(font) / wide.max(1.0)).min(1.0);
+    for annotation in shown() {
+        let start = x;
+        for picture in annotation.pictures.iter().take(MAX_PICTURES_PER_ANNOTATION) {
+            let w = picture_width(picture, height);
+            out.pictures.push((picture.media, Rect::new(x, bottom - height, x + w, bottom)));
+            x += w + PICTURE_GAP;
+        }
+        out.signs.push((annotation.start..annotation.end, Rect::new(start, bottom - height, x - PICTURE_GAP, bottom)));
+    }
+    if let Some(first) = out.rows.first_mut() {
+        first.ink.0 = first.ink.0.min(bottom - height);
+    }
+    let ink = out.rows.first().map_or(0.0, |first| bottom - first.ink.0);
+    out.height = (ink + 2.0 * PAD).max(out.height);
+    center_vertically(&mut out);
+    out
+}
+
+/// The text at the bottom, the sign over it at the right, and the rest for the cell's picture.
+fn layout_card(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout {
+    let mut out = layout_in(ctx, sign, width, 0.0);
+    let (top, bottom) = out.rows.first().zip(out.rows.last()).map_or((0.0, 0.0), |(first, last)| (first.ink.0, last.ink.1));
+    let gap = first_size(sign) * scale_or_default(sign.picture_gap, 0.0);
+    out.height = (bottom - top + gap + 2.0 * CARD_MARGIN + CARD_ROOM).max(min_height.clamp(0.0, 100_000.0));
+    let down = out.height - CARD_MARGIN - bottom;
+    out.shift(down);
+    let room = Rect::new(CARD_MARGIN, CARD_MARGIN, (width - CARD_MARGIN).max(CARD_MARGIN + 1.0), top + down - gap);
+    let scale = scale_or_default(sign.picture_scale, 0.25);
+    let share = |x: f64, y: f64| ((room.width() * x * scale).min(room.width()), (room.height() * y * scale).min(room.height()));
+    let (w, h) = share(0.62, 0.74);
+    out.picture_box = Some(Rect::new(room.x0, room.y0, room.x0 + w, room.y0 + h));
+    let (w, h) = share(0.42, 0.68);
+    let place = Rect::new(room.x1 - w, room.y1 - h, room.x1, room.y1);
+    if let Some(shown) = sign.card_sign() {
+        let pictures = &shown.pictures[..shown.pictures.len().min(MAX_PICTURES_PER_ANNOTATION)];
+        let gaps = PICTURE_GAP * pictures.len().saturating_sub(1) as f64;
+        let wide = pictures.iter().map(|p| picture_width(p, 1.0)).sum::<f64>();
+        let height = h.min((w - gaps).max(1.0) / wide.max(1e-6));
+        let left = room.x1 - wide * height - gaps;
+        let mut x = left;
+        for picture in pictures {
+            let w = picture_width(picture, height);
+            out.pictures.push((picture.media, Rect::new(x, room.y1 - height, x + w, room.y1)));
+            x += w + PICTURE_GAP;
+        }
+        out.signs.push((shown.start..shown.end, Rect::new(left, room.y1 - height, room.x1, room.y1)));
+    } else {
+        let word = |range: &std::ops::Range<usize>| sign.text.get(range.clone()).filter(|word| word.contains(char::is_alphabetic)).map(str::len);
+        if let Some((range, _)) = out.words.iter().filter(|(range, _)| word(range).is_some()).max_by_key(|(range, _)| word(range)) {
+            out.signs.push((range.clone(), place));
+        }
+    }
+    out
 }
 
 fn layout_in(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout {
-    let mut out = Layout { width, height: 0.0, words: Vec::new(), labels: Vec::new(), pictures: Vec::new(), rows: Vec::new() };
+    let mut out = Layout {
+        width,
+        height: 0.0,
+        words: Vec::new(),
+        labels: Vec::new(),
+        pictures: Vec::new(),
+        signs: Vec::new(),
+        picture_box: None,
+        rows: Vec::new(),
+    };
     let mut line = Vec::new();
     let (mut x, mut y) = (PAD, PAD);
     let mut annotations = sign.annotations.iter().peekable();
@@ -363,7 +459,7 @@ fn layout_in(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout 
             if prefix.chars().any(char::is_alphanumeric) {
                 word_len = prefix.len();
             } else {
-                if !a.hidden {
+                if !a.hidden && sign.arrangement == SignArrangement::Above {
                     pictures = &a.pictures[..a.pictures.len().min(MAX_PICTURES_PER_ANNOTATION)];
                 }
                 annotations.next();
@@ -398,16 +494,24 @@ fn layout_in(ctx: &Ctx, sign: &SignText, width: f64, min_height: f64) -> Layout 
 fn center_vertically(out: &mut Layout) {
     let (Some(first), Some(last)) = (out.rows.first(), out.rows.last()) else { return };
     let shift = (out.height - first.ink.0 - last.ink.1) / 2.0;
-    for rect in out.words.iter_mut().map(|(_, rect)| rect).chain(out.pictures.iter_mut().map(|(_, rect)| rect)) {
-        rect.y0 += shift;
-        rect.y1 += shift;
-    }
-    for label in &mut out.labels {
-        label.y += shift;
-    }
-    for row in &mut out.rows {
-        for y in [&mut row.top, &mut row.baseline, &mut row.bottom, &mut row.ink.0, &mut row.ink.1] {
-            *y += shift;
+    out.shift(shift);
+}
+
+impl Layout {
+    /// Move everything down by `by`.
+    fn shift(&mut self, by: f64) {
+        let words = self.words.iter_mut().chain(&mut self.signs).map(|(_, rect)| rect);
+        for rect in words.chain(self.pictures.iter_mut().map(|(_, rect)| rect)) {
+            rect.y0 += by;
+            rect.y1 += by;
+        }
+        for label in &mut self.labels {
+            label.y += by;
+        }
+        for row in &mut self.rows {
+            for y in [&mut row.top, &mut row.baseline, &mut row.bottom, &mut row.ink.0, &mut row.ink.1] {
+                *y += by;
+            }
         }
     }
 }

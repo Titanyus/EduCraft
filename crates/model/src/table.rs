@@ -28,7 +28,7 @@ pub struct Cell {
     /// Sign text in place of `text`, which then stays empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_text: Option<Box<crate::SignText>>,
-    /// Makes this a picture cell: it shows one whole picture and takes no text.
+    /// The cell shows this whole picture. Without `sign_text` beside it, it takes no text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<CellPicture>,
 }
@@ -40,6 +40,10 @@ pub struct CellPicture {
     pub media: Option<crate::MediaId>,
     /// Width over height of the picture.
     pub aspect: f64,
+    /// The text a lookup by word settled this picture for, also when the picture was then taken
+    /// out. Other text is looked up again; a picture put in by hand has none and stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found_for: Option<String>,
 }
 
 impl Cell {
@@ -52,6 +56,10 @@ impl Cell {
     /// Sign text or a picture cell, which ordinary cell text and merging don't apply to.
     pub fn is_special(&self) -> bool {
         self.sign_text.is_some() || self.picture.is_some()
+    }
+    /// A field of a cover: a picture, a sign and a word.
+    pub fn is_card(&self) -> bool {
+        self.sign_text.as_ref().is_some_and(|sign| sign.arrangement == crate::SignArrangement::Card)
     }
     /// What the cell says, whichever kind of text it holds.
     pub fn plain_text(&self) -> String {
@@ -144,6 +152,14 @@ impl Table {
     /// Whether any cell holds sign text or a picture.
     pub fn has_special_cells(&self) -> bool {
         self.rows.iter().flat_map(|row| &row.cells).any(Cell::is_special)
+    }
+    /// Whether this is a cover: fields that fill its rows one after the other.
+    pub fn is_cover(&self) -> bool {
+        self.rows.iter().flat_map(|row| &row.cells).any(Cell::is_card)
+    }
+    /// Whether text can be typed into a cell: not into pictures and the free places of a cover.
+    pub fn takes_text(&self, r: usize, c: usize) -> bool {
+        self.cell(r, c).is_some_and(|cell| !cell.is_covered() && (cell.sign_text.is_some() || (cell.picture.is_none() && !self.is_cover())))
     }
     /// The cells that hold sign text, with their row and column.
     pub fn sign_cells(&self) -> impl Iterator<Item = ((usize, usize), &crate::SignText)> {

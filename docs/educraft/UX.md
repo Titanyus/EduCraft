@@ -65,6 +65,21 @@ In PowerPoint wird daraus eine gewöhnliche Tabelle. Bilder, Gebärden und Wört
 
 Die CLI verwendet `signtable.create` und `signtable.picture`. Die Befehle `signtext.*` nehmen das Feld als `cell` an, zum Beispiel `[0, 1]`.
 
+## Rezept-Deckblatt
+
+**Gebärden → Rezept-Deckblatt** fügt eine Überschrift und darunter Felder in Reihen zu höchstens vier ein. Alles zusammen bleibt ein einziges Objekt.
+
+- Die Überschrift zeigt ihre Gebärden hinter dem Text, auch mehrere.
+- In jedem Feld steht unten zentriert das Wort, rechts darüber eine Gebärde und links oben das Bild. Mit Tab geht es ins nächste Feld, nach dem letzten kommt ein neues dazu.
+- Mengen wie „170g“ bleiben Text. Passen mehrere Wörter eines Feldes zu Gebärden, zeigt es die des längsten Wortes. Wählst du für ein anderes Wort eine Gebärde aus, tritt sie an ihre Stelle.
+- Das Bild kommt aus dem **Bilder-Ordner**, den du in den Einstellungen unter **Verzeichnisse** festlegst. Die Dateien heißen nach dem Gegenstand, etwa `Schneebesen.jpg`. Ändert sich das Wort, ändert sich auch das Bild. Ein selbst gewähltes Bild bleibt.
+- Ein Klick auf das Bild sucht im Bilder-Ordner oder fügt ein eigenes Bild ein. Ohne Bilder-Ordner öffnet sich gleich die Dateiauswahl.
+- Das Werkzeugfenster fügt Felder hinzu, entfernt und verschiebt sie. Bildgröße, Abstand und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
+
+In PowerPoint wird daraus wie bei der Rezeptseite eine gewöhnliche Tabelle mit einer Gruppe darüber.
+
+Die CLI verwendet `signcover.create`, `signcover.addField`, `signcover.removeField`, `signcover.moveField`, `signcover.set` und `signcover.findPictures`. Einzelne Bilder setzt `signtable.picture`.
+
 ## Icon-Bibliothek
 
 Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.

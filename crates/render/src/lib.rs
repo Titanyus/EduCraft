@@ -59,6 +59,7 @@ pub use placed::{Placed, PlacedLink, PlacedShape, PlacedText, place_master_texts
 pub use table::cell_body as table_cell_body;
 pub use table::cell_pictures as table_cell_pictures;
 pub use table::cell_rects as table_cell_rects;
+pub use table::picture_boxes as table_picture_boxes;
 pub use table::row_heights as table_row_heights;
 pub use table::sign_layouts as table_sign_layouts;
 pub use transition::{SlideParts, composite_transition, render_transition};

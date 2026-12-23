@@ -339,12 +339,16 @@ impl Session {
         let Some(deckcraft_model::ShapeKind::Table(tb)) = st.shape(t.shape).map(|s| s.kind.clone()) else { return Ok(Value::Null) };
         let (nr, nc) = (tb.n_rows(), tb.n_cols().max(1));
         let idx = r * nc + c;
-        // Cells hidden under a merged cell and picture cells are skipped.
-        let visible = |i: &usize| tb.cell(i / nc, i % nc).is_some_and(|x| !x.is_covered() && x.picture.is_none());
+        // Cells hidden under a merged cell and those without text are skipped.
+        let visible = |i: &usize| tb.takes_text(i / nc, i % nc);
         let next = if back { (0..idx).rev().find(visible) } else { (idx + 1..nr * nc).find(visible) };
         let ni = match next {
             Some(ni) => ni,
             None if !back => {
+                if tb.is_cover() {
+                    let cell = self.execute("signcover.addField", &json!({"id": t.shape}))?["cell"].take();
+                    return self.execute("text.edit", &json!({"id": t.shape, "cell": cell}));
+                }
                 // Tab in the last cell adds a row.
                 let last = nr.saturating_sub(1);
                 self.execute("table.insertRowBelow", &json!({"id": t.shape, "row": last}))?;

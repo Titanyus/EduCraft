@@ -293,7 +293,7 @@ pub(super) fn refit_changed(doc: &mut Presentation, index: usize, before: &deckc
     }
 }
 
-fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) -> Result<Vec<Value>> {
+pub(super) fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) -> Result<Vec<Value>> {
     if let Some(value) = p.get("text") {
         let text =
             value.as_str().filter(|s| s.len() <= MAX_TEXT_BYTES).ok_or_else(|| bad(command, "Der Text darf höchstens 8192 UTF-8-Bytes umfassen."))?;
@@ -748,6 +748,9 @@ fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(path) = library {
             super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
         }
+        if !hidden {
+            show_only(&mut sign, &range);
+        }
         store(doc, sel, at, sign)
     })?;
     Ok(json!({"id": at.shape}))
@@ -827,7 +830,7 @@ pub(super) fn format_native(s: &mut Session, ids: Vec<ShapeId>, change: impl Fn(
 }
 
 /// Run `change` on the look of all of `sign`, text without a style of its own included.
-fn restyle(sign: &mut SignText, change: impl Fn(&mut SignStyle)) {
+pub(super) fn restyle(sign: &mut SignText, change: impl Fn(&mut SignStyle)) {
     let mut complete = Vec::new();
     let mut cursor = 0;
     for style in std::mem::take(&mut sign.styles) {
@@ -894,9 +897,19 @@ fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
         sign.annotations.retain(|a| a.end <= range.start || a.start >= range.end);
         sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures, ambiguous: false, hidden: false });
         sign.annotations.sort_by_key(|a| a.start);
+        show_only(&mut sign, &range);
         store(doc, sel, at, sign)
     })?;
     Ok(json!({"id": at.shape}))
+}
+
+/// A card has room for one sign: the one just chosen at `range` takes the place of the others.
+fn show_only(sign: &mut SignText, range: &std::ops::Range<usize>) {
+    if sign.arrangement == deckcraft_model::SignArrangement::Card {
+        for annotation in &mut sign.annotations {
+            annotation.hidden = annotation.start != range.start;
+        }
+    }
 }
 
 /// Take one of several pictures off a word. The only one can be hidden instead ([`hide_sign`]).

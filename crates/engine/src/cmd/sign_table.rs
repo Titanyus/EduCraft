@@ -33,7 +33,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Bild im Tabellenfeld",
             [],
             None,
-            "{id?, cell: [r, c] of a picture cell, path?, data?: base64, name?, none?: bool (take the picture out)}",
+            "{id?, cell: [r, c] of a picture cell, path?, data?: base64, name?, library?: local picture folder, key?: which picture of `library` from signtext.search, none?: bool (take the picture out)}",
             has_selection,
             picture
         ),
@@ -82,6 +82,9 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     let (r, c) = super::table::cell_param(p, "cell", PICTURE)?.ok_or_else(|| bad(PICTURE, "missing `cell`"))?;
     let new = if bool_or(p, "none", false) {
         CellPicture::default()
+    } else if let (Some(root), Some(key)) = (str_param(p, "library"), str_param(p, "key")) {
+        let picture = s.edit(|doc, _| super::sign_library::replace_picture(doc, std::path::Path::new(root), key, Default::default()))?;
+        CellPicture { media: Some(picture.media), aspect: picture.aspect, found_for: None }
     } else {
         let (name, bytes) = super::insert::media_bytes(p, PICTURE)?;
         let (w, h) = deckcraft_render::natural_size(&bytes).filter(|(w, h)| *w > 0.0 && *h > 0.0).ok_or_else(|| {
@@ -90,11 +93,13 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         let kind = super::insert::content_type(&name, &bytes);
         let media: MediaId = s.edit(|doc, _| doc.add_media(&name, kind, bytes).ok_or_else(|| bad(PICTURE, NO_ID_SPACE)))?;
-        CellPicture { media: Some(media), aspect: w / h }
+        CellPicture { media: Some(media), aspect: w / h, found_for: None }
     };
     super::table::with_table(s, p, PICTURE, move |t| {
-        let slot = t.cell_mut(r, c).and_then(|cell| cell.picture.as_mut()).ok_or_else(|| bad(PICTURE, "Dieses Feld ist kein Bildfeld."))?;
-        *slot = new.clone();
+        let cell = t.cell_mut(r, c).filter(|cell| cell.picture.is_some()).ok_or_else(|| bad(PICTURE, "Dieses Feld ist kein Bildfeld."))?;
+        // What was taken out stays out until the word changes.
+        let settled = cell.sign_text.as_ref().filter(|_| new.media.is_none()).map(|sign| sign.text.clone());
+        cell.picture = Some(CellPicture { found_for: settled, ..new.clone() });
         Ok(())
     })
 }
