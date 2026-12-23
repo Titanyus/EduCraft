@@ -254,7 +254,7 @@ impl TableFrame {
 
 /// A `[r, c]` cell param: `Ok(None)` when absent (callers may fall back to the selection), `Err` when
 /// present but not a valid cell, so a bad cell never acts on the selection.
-fn cell_param(p: &Value, key: &str, cmd: &str) -> Result<Option<(usize, usize)>> {
+pub(super) fn cell_param(p: &Value, key: &str, cmd: &str) -> Result<Option<(usize, usize)>> {
     let v = match p.get(key) {
         None | Some(Value::Null) => return Ok(None),
         Some(v) => v,
@@ -294,7 +294,7 @@ fn at(s: &Session, p: &Value, cmd: &str) -> Result<(TableIndex, TableIndex)> {
     Ok((resolve("row", cell.map(|c| c.0))?, resolve("col", cell.map(|c| c.1))?))
 }
 
-fn with_table(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Table) -> Result<()>) -> Result<Value> {
+pub(super) fn with_table(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Table) -> Result<()>) -> Result<Value> {
     let id = match id_param(p, "id", cmd)? {
         Some(i) => i,
         None => {
@@ -363,8 +363,8 @@ fn rows_cols(s: &mut Session, p: &Value, op: &str, name: &'static str) -> Result
         match op.as_str() {
             "rowAbove" | "rowBelow" | "colLeft" | "colRight" => {
                 let ok = match op.as_str() {
-                    "rowAbove" => t.insert_row(r),
-                    "rowBelow" => t.insert_row(r.saturating_add(1)),
+                    "rowAbove" => insert_row_like(t, r, r),
+                    "rowBelow" => insert_row_like(t, r.saturating_add(1), r),
                     "colLeft" => insert_col_like(t, c, c, keep_width),
                     _ => insert_col_like(t, c.saturating_add(1), c, keep_width),
                 };
@@ -385,6 +385,28 @@ fn rows_cols(s: &mut Session, p: &Value, op: &str, name: &'static str) -> Result
         }
         Ok(())
     })
+}
+
+/// Insert a row before `at`. In a table with sign text or picture cells it gets the same kinds of
+/// cells, borders and height as row `neighbour`, so the new row works like the others.
+fn insert_row_like(t: &mut Table, at: usize, neighbour: usize) -> bool {
+    let like = t.rows.get(neighbour.min(t.rows.len().saturating_sub(1))).filter(|_| t.has_special_cells()).cloned();
+    if !t.insert_row(at) {
+        return false;
+    }
+    let at = at.min(t.rows.len().saturating_sub(1));
+    if let (Some(row), Some(like)) = (t.rows.get_mut(at), like) {
+        row.height = like.height;
+        for (cell, src) in row.cells.iter_mut().zip(&like.cells) {
+            copy_cell_format(cell, src);
+        }
+    }
+    true
+}
+
+/// Merging and splitting work on ordinary text and would lose signs or pictures.
+fn refuse_special(t: &Table, cmd: &str) -> Result<()> {
+    if t.has_special_cells() { Err(bad(cmd, "In einer Gebärdentabelle lassen sich Felder nicht verbinden oder teilen.")) } else { Ok(()) }
 }
 
 /// Insert a column before `at` that looks like column `neighbour` (the one it is inserted beside):
@@ -454,6 +476,8 @@ fn copy_cell_format(dst: &mut Cell, src: &Cell) {
     dst.vertical = src.vertical;
     dst.anchor_ctr = src.anchor_ctr;
     dst.horz_overflow = src.horz_overflow;
+    dst.sign_text = src.sign_text.as_ref().map(|sign| Box::new(super::sign_table::blank_like(sign)));
+    dst.picture = src.picture.as_ref().map(|_| deckcraft_model::CellPicture::default());
     let para = src.text.paragraphs.first().map(|p0| {
         let mut end_props = p0.runs.first().map_or_else(|| p0.end_props.clone(), |r| r.props.clone());
         end_props.link = None;
@@ -479,7 +503,10 @@ fn merge(s: &mut Session, p: &Value) -> Result<Value> {
         s,
         p,
         "table.merge",
-        move |t| if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", "can't merge those cells")) },
+        move |t| {
+            refuse_special(t, "table.merge")?;
+            if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", "can't merge those cells")) }
+        },
     )
 }
 
@@ -901,7 +928,7 @@ pub(crate) fn selected_cells_text(st: &DocState) -> Option<String> {
     let ShapeKind::Table(t) = &st.shape(id)?.kind else { return None };
     let ((r0, c0), (r1, c1)) = selected_range(st.selection.cells, id, t)?;
     let rows = (r0..=r1).map(|r| {
-        let cells = (c0..=c1).filter_map(|c| t.cell(r, c).filter(|x| !x.is_covered()).map(|x| x.text.text()));
+        let cells = (c0..=c1).filter_map(|c| t.cell(r, c).filter(|x| !x.is_covered()).map(Cell::plain_text));
         cells.collect::<Vec<_>>().join("\t")
     });
     Some(rows.collect::<Vec<_>>().join("\n"))
@@ -918,6 +945,12 @@ pub(crate) fn clear_selected_cells(s: &mut Session) -> Result<Value> {
             for (c, cell) in row.cells.iter_mut().enumerate() {
                 if in_range(range, r, c) {
                     deckcraft_model::edit::delete(&mut cell.text, (0, 0), (usize::MAX, usize::MAX));
+                    if let Some(sign) = &mut cell.sign_text {
+                        **sign = super::sign_table::blank_like(sign);
+                    }
+                    if let Some(picture) = &mut cell.picture {
+                        *picture = deckcraft_model::CellPicture::default();
+                    }
                 }
             }
         }
@@ -950,6 +983,7 @@ fn draw_line(s: &mut Session, p: &Value) -> Result<Value> {
     let (id, o) = table_at(s, p, from).ok_or_else(|| bad("table.drawLine", "no table there"))?;
     let (a, b) = ((from.0 - o.0, from.1 - o.1), (to.0 - o.0, to.1 - o.1));
     with_table(s, &json!({"id": id.0}), "table.drawLine", move |t| {
+        refuse_special(t, "table.drawLine")?;
         if crate::drawtable::draw_line(t, a, b) { Ok(()) } else { Err(bad("table.drawLine", "the line doesn't divide any cell")) }
     })
 }
@@ -960,6 +994,7 @@ fn erase_line(s: &mut Session, p: &Value) -> Result<Value> {
     let (id, o) = table_at(s, p, at).ok_or_else(|| bad("table.eraseLine", "no table there"))?;
     let q = (at.0 - o.0, at.1 - o.1);
     with_table(s, &json!({"id": id.0}), "table.eraseLine", move |t| {
+        refuse_special(t, "table.eraseLine")?;
         if crate::drawtable::erase_at(t, q, tol) { Ok(()) } else { Err(bad("table.eraseLine", "no border to erase there")) }
     })
 }

@@ -1,6 +1,11 @@
 use super::hit::{EditZone, edit_zone, edited_box, shape_in_front, text_member_at, text_pos};
 use super::{Drag, Hit, Point, Result, Session, ShapeId, ShapeKind, TextSel, ToolKind, Value, cmd, json, xfrm_of};
 
+/// Whether table cell `cell` of `sh` holds a picture, so no caret can go there.
+fn is_picture_cell(sh: &deckcraft_model::Shape, cell: (usize, usize)) -> bool {
+    matches!(&sh.kind, ShapeKind::Table(t) if t.cell(cell.0, cell.1).is_some_and(|x| x.picture.is_some()))
+}
+
 impl Session {
     pub(super) fn double_click(&mut self, p: Point, tol: f64) -> Result<Value> {
         if let Some(Drag::Freeform { mode, mut points, .. }) = self.tool.drag.clone() {
@@ -166,6 +171,9 @@ impl Session {
             && let Some(f) = cmd::table::table_frame(st, sh)
         {
             t.cell = f.cell_at(f.local(p)).or(old_cell);
+            if t.cell.is_some_and(|cell| is_picture_cell(sh, cell)) {
+                return Ok(None);
+            }
         }
         let pos = cmd::text::text_pos_at(st, &t, p);
         // A selection can't span cells: a click in another cell starts afresh.
@@ -190,7 +198,7 @@ impl Session {
         let Some(sh) = st.shape(id) else { return Ok(false) };
         let params = match cmd::table::table_frame(st, sh) {
             Some(f) => {
-                let Some((r, c)) = f.cell_at(f.local(p)) else { return Ok(false) };
+                let Some((r, c)) = f.cell_at(f.local(p)).filter(|cell| !is_picture_cell(sh, *cell)) else { return Ok(false) };
                 let pos = cmd::text::text_pos_at(st, &TextSel { shape: id, cell: Some((r, c)), ..Default::default() }, p);
                 json!({"id": id, "cell": [r, c], "at": [pos.0, pos.1]})
             }
