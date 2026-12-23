@@ -40,7 +40,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "In Gebärdentext umwandeln",
             [],
             None,
-            "{id?: a text box, an empty one opens for typing, framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?: a text box (an empty one opens for typing), framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -74,7 +74,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärde entfernen",
             [],
             None,
-            "{id?, cell?, start, end, index: which of the word's pictures, from 0} → {id}",
+            "{id?, cell?, start, end, index (which of the word's pictures, counted from 0)} → {id}",
             has_selection,
             remove_sign
         ),

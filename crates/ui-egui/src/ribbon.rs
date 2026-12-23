@@ -21,7 +21,7 @@ pub(crate) mod diagram_thumbs;
 mod draw;
 pub(crate) mod fonts;
 mod galleries;
-mod home;
+pub(crate) mod home;
 mod insert;
 mod masters;
 mod picture_format;
