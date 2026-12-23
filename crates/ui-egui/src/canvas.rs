@@ -39,6 +39,12 @@ fn navigation() -> NavigationOptions {
     navigation
 }
 
+/// Whether the pointer was pressed in this pass while a text or number field had the keyboard.
+fn press_leaves_a_field(ui: &Ui) -> bool {
+    ui.input(|input| input.pointer.primary_pressed())
+        && craft::ui::runtime::focus::focused_rec(ui.ctx()).is_some_and(|record| record.stop.text && !record.stop.keys.is_document_editor())
+}
+
 /// Shows the slide picture, its controls and the engine's canvas tool in paint order.
 pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
     let Some(st) = app.session.active() else { return };
@@ -109,6 +115,12 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
             let gifs = picture::slide_gifs(app, ui.input(|input| input.time));
             media::gif_buttons(app, ui, &space, &gifs);
         }
+        // A press on the slide ends typing in the sign tools. They take the typed value before the press can deselect
+        // their object.
+        let leaving = !app.anim_preview_active() && press_leaves_a_field(ui);
+        if leaving {
+            sign_tools::show(app, ui, &space);
+        }
         if let Some(pass) = tool_pass(&body.env) {
             let result = if !app.anim_preview_active()
                 && let Some(mut dropper) = crate::eyedropper::tool(app)
@@ -132,7 +144,9 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         }
         if !app.anim_preview_active() {
             sign_tools::show_missing(app, ui, &space);
-            sign_tools::show(app, ui, &space);
+            if !leaving {
+                sign_tools::show(app, ui, &space);
+            }
         }
         let bars = CanvasScrollbars::new(Word::plain("Canvas scroll bars"), Bind::given(view), document)
             .bars(ShownBars::Overflowing)

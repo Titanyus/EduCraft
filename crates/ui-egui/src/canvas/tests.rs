@@ -430,6 +430,82 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
     assert!(h.query_by_label("Beste Treffer").is_none());
 }
 
+/// The click deselected the object before its tools read the number, which was lost.
+#[test]
+fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {
+    for (label, digits, escape) in [("Schriftgröße", "33", false), ("Bildgröße", "150", false), ("Schriftgröße", "33", true)] {
+        let mut s = Session::with_new();
+        s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+        let mut h = crate::test_harness::harness(s, Services::default());
+        h.run_steps(3);
+        let look = |h: &Harness<'static, SlideApp>| {
+            let sign = h.state().session.active().unwrap().shapes()[0].sign_text.clone().unwrap();
+            (sign.styles.first().and_then(|style| style.props.size), sign.picture_scale)
+        };
+        let (before, steps) = (look(&h), h.state().session.active().unwrap().history.undo.len());
+        // On the reach of the handles, where the press must not become part of the change.
+        let x = h.state().session.active().unwrap().shapes()[0].xfrm.unwrap();
+        let at = screen(h.state(), x.x + 60.0, x.y) - vec2(0.0, 8.0);
+        h.get_by_role_and_label(Role::SpinButton, label).click();
+        h.run_steps(2);
+        h.event(Event::Text(digits.into()));
+        h.run_steps(2);
+        if escape {
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+        }
+        click(&mut h, at);
+        h.run_steps(3);
+        let st = h.state().session.active().unwrap();
+        assert!(st.selection.shapes.is_empty(), "{label}: one click deselects");
+        assert_eq!(st.history.undo.len(), steps + usize::from(!escape), "{label}");
+        let mut expected = before;
+        match (escape, label) {
+            (true, _) => {}
+            (false, "Schriftgröße") => expected.0 = Some(33.0),
+            _ => expected.1 = 1.5,
+        }
+        assert_eq!(look(&h), expected, "{label}, escape {escape}");
+    }
+}
+
+/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+#[test]
+fn one_click_beside_a_sign_text_deselects_it() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let frame = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let shape = st.shapes().iter().find(|shape| json!(shape.id) == id).unwrap();
+        shape.xfrm.unwrap()
+    };
+    let before = frame(&h);
+    let (top, bottom) = (screen(h.state(), before.x, before.y), screen(h.state(), before.x + before.w, before.y + before.h));
+    let middle = (top.x + bottom.x) / 2.0;
+    let turn = screen(h.state(), before.x + before.w / 2.0, before.y) - vec2(0.0, 24.0);
+    let beside = [pos2(middle, bottom.y + 8.0), pos2(top.x + 60.0, top.y - 8.0), pos2(top.x - 7.0, top.y - 7.0), turn, pos2(middle, bottom.y + 60.0)];
+    for typing in [false, true] {
+        for at in beside {
+            h.state_mut().run("edit.select", json!({"id": id})).unwrap();
+            if typing {
+                h.state_mut().run("text.edit", json!({})).unwrap();
+            }
+            // Apart from the click before, or the two would be a double click.
+            h.input_mut().time = Some(h.ctx.input(|input| input.time) + 1.0);
+            h.run_steps(2);
+            click(&mut h, at);
+            h.run_steps(2);
+            let st = h.state().session.active().unwrap();
+            assert!(st.selection.shapes.is_empty() && st.selection.text.is_none(), "typing {typing}, click at {at:?}");
+            assert_eq!(frame(&h), before);
+        }
+    }
+}
+
 #[test]
 fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut s = Session::with_new();
@@ -896,40 +972,4 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
         })
         .collect();
     assert!(clashes.is_empty(), "egui reported id clashes: {clashes:?}");
-}
-
-/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
-#[test]
-fn one_click_beside_a_sign_text_deselects_it() {
-    let mut s = Session::with_new();
-    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
-    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
-    let mut h = crate::test_harness::harness(s, Services::default());
-    h.run_steps(3);
-    let frame = |h: &Harness<'static, SlideApp>| {
-        let st = h.state().session.active().unwrap();
-        let shape = st.shapes().iter().find(|shape| json!(shape.id) == id).unwrap();
-        shape.xfrm.unwrap()
-    };
-    let before = frame(&h);
-    let (top, bottom) = (screen(h.state(), before.x, before.y), screen(h.state(), before.x + before.w, before.y + before.h));
-    let middle = (top.x + bottom.x) / 2.0;
-    let turn = screen(h.state(), before.x + before.w / 2.0, before.y) - vec2(0.0, 24.0);
-    let beside = [pos2(middle, bottom.y + 8.0), pos2(top.x + 60.0, top.y - 8.0), pos2(top.x - 7.0, top.y - 7.0), turn, pos2(middle, bottom.y + 60.0)];
-    for typing in [false, true] {
-        for at in beside {
-            h.state_mut().run("edit.select", json!({"id": id})).unwrap();
-            if typing {
-                h.state_mut().run("text.edit", json!({})).unwrap();
-            }
-            // Apart from the click before, or the two would be a double click.
-            h.input_mut().time = Some(h.ctx.input(|input| input.time) + 1.0);
-            h.run_steps(2);
-            click(&mut h, at);
-            h.run_steps(2);
-            let st = h.state().session.active().unwrap();
-            assert!(st.selection.shapes.is_empty() && st.selection.text.is_none(), "typing {typing}, click at {at:?}");
-            assert_eq!(frame(&h), before);
-        }
-    }
 }
