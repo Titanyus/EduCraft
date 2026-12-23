@@ -74,11 +74,25 @@ impl Library {
         library
     }
 
+    /// The folder read while none is chosen.
+    pub(crate) fn default_folder(&self) -> Option<&Path> {
+        self.default_folder.as_deref()
+    }
+
+    /// What the last read of the folder found, in the interface language.
+    pub(crate) fn folder_summary(&self) -> String {
+        match (&self.folder_error, self.folder_packages.len()) {
+            (Some(error), _) => format!("{} {error}", tl!("Der Bibliotheksordner konnte nicht eingelesen werden.")),
+            (None, 1) => tl!("1 Paket gefunden").to_owned(),
+            (None, count) => format!("{count} {}", tl!("Pakete gefunden")),
+        }
+    }
+
     fn folder<'a>(&'a self, configured: Option<&'a str>) -> Option<&'a Path> {
         configured.map(Path::new).or(self.default_folder.as_deref())
     }
 
-    fn scan_folder(&mut self, configured: Option<&str>) {
+    pub(crate) fn scan_folder(&mut self, configured: Option<&str>) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let result = self.folder(configured).map_or_else(
@@ -193,16 +207,26 @@ fn variant_name(variant: Variant) -> &'static str {
     }
 }
 
+/// Asks for the folder of the icon library, starting at `current`.
+pub(crate) fn folder_pick_request(current: Option<&Path>) -> PickRequest {
+    let request = PickRequest::folder("iconLibraryFolder").title(tl!("Ordner für die Icon-Bibliothek auswählen"));
+    match current.filter(|path| path.is_dir()) {
+        Some(folder) => request.directory(folder),
+        None => request,
+    }
+}
+
 fn start_pick(app: &mut SlideApp, kind: PickKind) {
     if app.icon_library.pick.is_some() {
         return;
     }
+    let folder = app.icon_library.folder(app.ui.icon_library_folder.as_deref()).filter(|path| path.is_dir());
     let request = match kind {
-        PickKind::Folder => PickRequest::folder("iconLibraryFolder").title(tl!("Ordner für die Icon-Bibliothek auswählen")),
+        PickKind::Folder => folder_pick_request(folder),
         PickKind::Package => PickRequest::open("iconPackage").filter("WCAP", &["wcap"]),
         PickKind::Images => PickRequest::open_many("iconImages").filter(tl!("Bilder"), &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]),
     };
-    let request = match app.icon_library.folder(app.ui.icon_library_folder.as_deref()).filter(|path| path.is_dir()) {
+    let request = match folder {
         Some(folder) => request.directory(folder),
         None => request,
     };
