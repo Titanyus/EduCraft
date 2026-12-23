@@ -486,9 +486,16 @@ fn convert(args: &[String]) -> Result<(), String> {
     } else {
         s.execute("file.saveAs", &json!({"path": out}))
     };
-    r.map_err(|e| e.to_string())?;
+    warn(&r.map_err(|e| e.to_string())?);
     outln!("{out}");
     Ok(())
+}
+
+/// Print what a written file could not keep, to stderr so the output stays the path.
+fn warn(reply: &Value) {
+    if let Some(warning) = reply["warning"].as_str() {
+        eprintln!("deckcraft-cli: warning: {warning}");
+    }
 }
 
 /// The format `convert`, `run --save` and `run --export` write to `path`, or an error naming the
@@ -608,11 +615,11 @@ fn run(args: &[String]) -> Result<(), String> {
         }
     }
     if let Some(p) = save {
-        s.execute("file.saveAs", &json!({"path": p})).map_err(|e| e.to_string())?;
+        warn(&s.execute("file.saveAs", &json!({"path": p})).map_err(|e| e.to_string())?);
     }
     if let Some(p) = export {
         export_params["path"] = json!(p);
-        s.execute("file.export", &export_params).map_err(|e| e.to_string())?;
+        warn(&s.execute("file.export", &export_params).map_err(|e| e.to_string())?);
     } else if export_params != json!({}) {
         return Err("--export-params needs --export OUT".into());
     }

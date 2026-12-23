@@ -19,7 +19,7 @@ use crate::{Result, Session, media_refs};
 
 /// Scale physical measurements in imported content to the destination slide's coordinate space.
 /// Text has one size, so it uses the geometric mean of the horizontal and vertical scale.
-fn scale_text(t: &mut TextBody, sx: f64, sy: f64) {
+pub(crate) fn scale_text(t: &mut TextBody, sx: f64, sy: f64) {
     let unit = (sx * sy).sqrt();
     for v in [&mut t.body.inset_l, &mut t.body.inset_r, &mut t.body.col_spacing].into_iter().flatten() {
         *v *= sx;

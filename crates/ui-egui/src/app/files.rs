@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use craft::host::{PickId, PickRequest, Picked, WriteIntent};
 use deckcraft_engine::cmd::file::{WRITABLE_EXTENSIONS, format_for_path, mark_saved_snapshot, save_bytes, writable_format_for_path};
+use deckcraft_engine::sign_export;
 use deckcraft_model::Presentation;
 
 use super::{FilePlace, FilePurpose, FileTarget, LocatedPlace, RECENT_MAX, SlideApp, Target, UiRequest, Value, ViewMode, json, media};
 use crate::PendingFile;
+use crate::dialogs::sign_split::{Question, Waiting};
 
 pub(crate) fn smaller_pdf_label() -> &'static str {
     tl!("Smaller PDF (150 DPI)")
@@ -96,7 +98,7 @@ pub(crate) enum SaveOutcome {
     Pending,
 }
 
-fn succeeded(outcome: &SaveOutcome) -> bool {
+pub(crate) fn succeeded(outcome: &SaveOutcome) -> bool {
     matches!(outcome, SaveOutcome::Saved | SaveOutcome::Downloaded)
 }
 
@@ -250,8 +252,34 @@ impl SlideApp {
     }
 
     fn export_copies(&mut self, fmt: &str, extra: Value, instance: Option<Arc<()>>) -> SaveOutcome {
-        let Some((uid, doc, slide, title)) = self.session.active().map(|d| (d.uid, d.doc.clone(), d.selection.slide, d.title())) else {
+        let Some(uid) = self.session.active().map(|d| d.uid) else {
             return SaveOutcome::Failed("no presentation is open".into());
+        };
+        if self.splits_sign_text(uid, fmt) {
+            return self.ask_before_split(uid, Waiting::Export { format: fmt.into(), extra, instance });
+        }
+        self.export_copies_now(uid, fmt, extra, instance)
+    }
+
+    /// Whether writing the document as `format` splits sign text into pictures and text boxes.
+    fn splits_sign_text(&self, uid: u64, format: &str) -> bool {
+        sign_export::splits_sign_text(format) && self.session.documents().iter().any(|d| d.uid == uid && sign_export::count(&d.doc) > 0)
+    }
+
+    /// Opens the question and leaves the write pending. An open question stays; the new write is dropped.
+    fn ask_before_split(&mut self, uid: u64, waiting: Waiting) -> SaveOutcome {
+        if let Some(open) = &self.dialogs.sign_split {
+            return if open.uid == uid { SaveOutcome::Pending } else { SaveOutcome::Cancelled };
+        }
+        self.dialogs.sign_split = Some(Question { uid, waiting, shown: false });
+        SaveOutcome::Pending
+    }
+
+    /// [`Self::export_copies`] once the user knows what the format loses.
+    pub(crate) fn export_copies_now(&mut self, uid: u64, fmt: &str, extra: Value, instance: Option<Arc<()>>) -> SaveOutcome {
+        let Some((doc, slide, title)) = self.session.documents().iter().find(|d| d.uid == uid).map(|d| (d.doc.clone(), d.selection.slide, d.title()))
+        else {
+            return SaveOutcome::Failed("the presentation is no longer open".into());
         };
         let (ext, format, all) = match fmt {
             "pdf" => ("pdf", "pdf", false),
@@ -266,7 +294,7 @@ impl SlideApp {
             "gif" => ("gif", "gif", false),
             other => return self.file_failure(format!("DeckCraft can't export “{other}”")),
         };
-        let suggested = self.suggested_name(ext);
+        let suggested = format!("{title}.{ext}");
         let files = match format {
             "png" | "jpeg" => {
                 let transparent = extra.get("transparentBackground").and_then(Value::as_bool).unwrap_or(false);
@@ -486,6 +514,14 @@ impl SlideApp {
 
     /// Ask for a new file for the named document, even if another document is now active.
     pub(crate) fn save_as_outcome_for(&mut self, uid: u64, format: &str, suggested: &str, instance: Option<Arc<()>>) -> SaveOutcome {
+        if self.splits_sign_text(uid, format) {
+            return self.ask_before_split(uid, Waiting::SaveAs { format: format.into(), suggested: suggested.into(), instance });
+        }
+        self.save_as_now(uid, format, suggested, instance)
+    }
+
+    /// [`Self::save_as_outcome_for`] once the user knows what the format loses.
+    pub(crate) fn save_as_now(&mut self, uid: u64, format: &str, suggested: &str, instance: Option<Arc<()>>) -> SaveOutcome {
         let Some(doc) = self.session.documents().iter().find(|doc| doc.uid == uid) else {
             return SaveOutcome::Failed("the presentation is no longer open".into());
         };
@@ -884,6 +920,18 @@ impl SlideApp {
 
     /// Saves the named document without changing which document the user is viewing.
     pub(crate) fn save_document(&mut self, uid: u64) -> SaveOutcome {
+        let format = self.session.documents().iter().find(|d| d.uid == uid).map(|d| save_target(d).1);
+        if let Some(format) = format
+            && !self.dialogs.sign_split_accepted.contains(&uid)
+            && self.splits_sign_text(uid, format)
+        {
+            return self.ask_before_split(uid, Waiting::Save);
+        }
+        self.save_document_now(uid)
+    }
+
+    /// [`Self::save_document`] once the user knows what the format loses.
+    pub(crate) fn save_document_now(&mut self, uid: u64) -> SaveOutcome {
         if self.document_save_pending(uid) {
             return SaveOutcome::Pending;
         }
@@ -1089,8 +1137,14 @@ impl SlideApp {
             && batch.deferred
             && succeeded(&batch.outcome)
             && let Some(instance) = &batch.instance
-            && self.backstage.as_ref().is_some_and(|b| b.docs.1 == Some(uid) && Arc::ptr_eq(&b.instance, instance))
         {
+            self.close_backstage_of(uid, instance);
+        }
+    }
+
+    /// Closes the File view that asked for a finished save, unless another one has opened since.
+    pub(crate) fn close_backstage_of(&mut self, uid: u64, instance: &Arc<()>) {
+        if self.backstage.as_ref().is_some_and(|b| b.docs.1 == Some(uid) && Arc::ptr_eq(&b.instance, instance)) {
             self.close_backstage();
         }
     }
@@ -1122,6 +1176,14 @@ impl SlideApp {
                     })?;
                     if format == format_for_path(name) {
                         bytes
+                    } else if sign_export::splits_sign_text(format)
+                        && !sign_export::splits_sign_text(format_for_path(name))
+                        && sign_export::count(snapshot) > 0
+                    {
+                        // Typed into the picker, after the question could be asked.
+                        return Err(crate::i18n::t_flat(
+                            "Eine PowerPoint-Datei kann den Gebärdentext nicht behalten. Wähle zum Umwandeln unter Datei › Speichern unter den Dateityp PowerPoint.",
+                        ));
                     } else {
                         // The picker may choose a different writable extension; the captured snapshot stays fixed.
                         encoded = save_bytes(snapshot, format).map_err(|e| e.to_string())?;
