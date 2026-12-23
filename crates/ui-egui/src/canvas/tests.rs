@@ -293,6 +293,28 @@ fn keys_in_the_sign_tools_stay_in_their_field() {
 }
 
 #[test]
+fn the_sign_text_button_starts_typing_with_live_pictures() {
+    let path = std::env::temp_dir().join(format!("educraft-typed-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Gebärdentext").click();
+    h.run_steps(4);
+    h.event(Event::Text("Apfel".into()));
+    h.run_steps(25);
+    std::fs::remove_dir_all(path).unwrap();
+    let st = h.state().session.active().unwrap();
+    assert!(st.selection.text.is_some(), "the caret stays in the text");
+    let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap();
+    assert_eq!(sign.text, "Apfel");
+    assert_eq!(sign.annotations.len(), 1);
+}
+
+#[test]
 fn double_clicking_sign_text_types_on_the_slide_and_adds_pictures() {
     let path = std::env::temp_dir().join(format!("educraft-inline-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();

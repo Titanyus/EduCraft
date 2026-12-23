@@ -182,7 +182,7 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(305.0, 395.0);
+    let size = Vec2::new(305.0, 425.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
@@ -339,11 +339,12 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         Some((
             Target { document: st.uid, slide: slide.id, shape: *id },
             sign.clone(),
+            shape.line.as_ref().and_then(|line| line.width).unwrap_or(1.0),
             screen_rect(deckcraft_geom::Rect::new(0.0, 0.0, x.w, x.h), transform, space),
             layout.words.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect::<Vec<_>>(),
         ))
     })();
-    let Some((target, sign, frame, words)) = current else {
+    let Some((target, sign, frame_width, frame, words)) = current else {
         ui.ctx().data_mut(|d| d.remove::<(Target, Pos2, Rect, Pos2)>(anchor_id));
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
@@ -408,6 +409,9 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     ui.strong("Rahmen");
                     if let Some(radius) = setting(ui, "Eckradius", sign.corner_radius, 0.0..=200.0, 1.0, UnitKind::Points) {
                         change["cornerRadius"] = json!(radius);
+                    }
+                    if let Some(width) = setting(ui, "Linienstärke", frame_width, 0.5..=20.0, 0.5, UnitKind::Points) {
+                        change["frameWidth"] = json!(width);
                     }
                 }
                 ui.separator();
