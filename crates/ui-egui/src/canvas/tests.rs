@@ -954,30 +954,3 @@ fn a_sign_table_is_typed_in_grows_by_rows_and_takes_several_signs_per_word() {
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(ids(&sign(&h, 3)), ["Creme.png"]);
 }
-
-// TEMP-SHOT
-#[test]
-fn temp_shot() {
-    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
-    h.set_size(egui::Vec2::new(1500.0, 950.0));
-    h.state_mut().ui.sign_library = Some("/tmp/signs".into());
-    h.state_mut().ui.tab = "Gebärden".into();
-    h.run_steps(4);
-    let st = h.state_mut();
-    st.run("slide.new", json!({"layout":"blank"})).unwrap();
-    st.run("signtable.create", json!({})).unwrap();
-    for (r, t) in ["Alle Zutaten vorbereiten.", "Alle Zutaten abwiegen.", "Alle Zutaten zu Nusscreme verrühren."].iter().enumerate() {
-        st.run("signtext.set", json!({"cell":[r,1],"text":t,"library":"/tmp/signs"})).unwrap();
-        if r < 2 {
-            st.run("signtable.picture", json!({"cell":[r,0],"path":format!("/tmp/signs/foto/{r}.png")})).unwrap();
-        }
-    }
-    for (k, add) in [("Nuss.png", false), ("Creme.png", true)] {
-        st.run("signtext.replaceSign", json!({"cell":[2,1],"start":16,"end":25,"library":"/tmp/signs","key":k,"add":add})).unwrap();
-    }
-    h.run_steps(10);
-    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Nusscreme").click();
-    h.run_steps(5);
-    h.render().unwrap().save("/tmp/shot2.png").unwrap();
-    std::fs::write("/tmp/rezept.pptx", deckcraft_engine::cmd::file::save_bytes(&h.state().session.doc().unwrap().doc, "pptx").unwrap()).unwrap();
-}
