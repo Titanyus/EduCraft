@@ -398,7 +398,6 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     shape.text = None;
     shape.text_box = false;
     shape.ph = None;
-    shape.fill = Some(Fill::None);
     shape.descr.clone_from(&sign.text);
     shape.sign_text = Some(sign);
 }
@@ -447,6 +446,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let mut shape = Shape {
         name: "Gebärdentext".into(),
+        fill: Some(Fill::None),
         xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(60.0), super::f64_param(p, "y").unwrap_or(60.0), 0.0, 0.0)),
         ..Default::default()
     };
@@ -848,6 +848,41 @@ mod tests {
             let found: Vec<_> = sign(&s)?.annotations.iter().flat_map(|a| a.pictures.clone()).map(|p| p.sign_id).collect();
             assert_eq!(found, [file], "{text}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_umlaut_of_the_word_decides_between_two_pictures() -> Result<()> {
+        let pictures = ["schon", "schön", "Mus", "müssen", "Wunsch", "wünschen", "Baum"].map(|name| format!("{name}.png"));
+        let library = TestLibrary::new("umlauts", &pictures.iter().map(String::as_str).zip(1..).collect::<Vec<_>>())?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Schöne Bäume müsst wünsche Wünsche schon"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let expected = [
+            ("Schöne", "schön.png", false),
+            ("Bäume", "Baum.png", false),
+            ("müsst", "müssen.png", true),
+            ("wünsche", "wünschen.png", true),
+            ("Wünsche", "Wunsch.png", true),
+            ("schon", "schon.png", false),
+        ];
+        assert_eq!(shown(&s)?, expected.map(|(text, picture, _)| word(text, picture)));
+        assert_eq!(sign(&s)?.annotations.iter().map(|a| a.ambiguous).collect::<Vec<_>>(), expected.map(|(_, _, ambiguous)| ambiguous));
+        Ok(())
+    }
+
+    #[test]
+    fn a_filled_shape_keeps_its_fill_under_the_sign_text() -> Result<()> {
+        let library = TestLibrary::new("filled", &[("Hund.png", 1)])?;
+        let mut s = Session::with_new();
+        let made = s.execute("shape.insert", &json!({"preset": "rect", "rect": [60, 60, 400, 100], "text": "Hund"}))?;
+        let id = id_param(&made, "id", CONVERT)?.ok_or_else(|| bad(CONVERT, "no id"))?;
+        let fill = |s: &Session| -> Result<Option<Fill>> { Ok(s.doc()?.shape(id).ok_or_else(|| bad(CONVERT, "no shape"))?.fill.clone()) };
+        let before = fill(&s)?;
+        s.execute(CONVERT, &json!({"library": library.0}))?;
+        assert_eq!(fill(&s)?, before);
+        s.execute(SET, &json!({"text": "Hund Hund"}))?;
+        assert_eq!(fill(&s)?, before);
         Ok(())
     }
 

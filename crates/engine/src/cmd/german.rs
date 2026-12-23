@@ -28,6 +28,11 @@ fn candidates<'a>(word: &str, listed: impl Fn(&str) -> Option<&'a str>) -> BTree
     forms
 }
 
+/// `text` with every umlaut as its plain vowel: how a noun or adjective may look before inflection.
+pub(super) fn without_umlauts(text: &str) -> String {
+    text.replace('ä', "a").replace('ö', "o").replace('ü', "u")
+}
+
 fn listed<'a>(list: &'a str, form: &str) -> Option<&'a str> {
     let mut rest = list;
     while !rest.is_empty() {
@@ -51,7 +56,7 @@ fn regular_forms(word: &str) -> BTreeSet<String> {
     for ending in ["", "e", "en", "n", "er", "ern", "es", "em", "s"] {
         if let Some(stem) = word.strip_suffix(ending).filter(|s| s.chars().count() >= 3) {
             forms.insert(stem.into());
-            forms.insert(stem.replace('ä', "a").replace('ö', "o").replace('ü', "u"));
+            forms.insert(without_umlauts(stem));
         }
     }
     // Comparisons and derived nouns: kleineres, schönsten, Lehrerinnen, Ergebnisse.
@@ -60,7 +65,7 @@ fn regular_forms(word: &str) -> BTreeSet<String> {
         for degree in ["er", "st", "est"] {
             if let Some(stem) = compared.strip_suffix(degree).filter(|s| s.chars().count() >= 3) {
                 forms.insert(stem.into());
-                forms.insert(stem.replace('ä', "a").replace('ö', "o").replace('ü', "u"));
+                forms.insert(without_umlauts(stem));
             }
         }
         if compared.ends_with("inn") || compared.ends_with("niss") {
@@ -131,6 +136,8 @@ mod tests {
     fn a_listed_form_leaves_out_the_wrong_guesses_of_the_rules() {
         assert!(!lemmas_of("wäre").contains("ware"));
         assert!(!lemmas_of("planeten").contains("planen"));
+        // Letters have forms of their own in the source: `des Es`.
+        assert!(lemmas_of("es").is_empty());
     }
 
     /// Keeps of all forms (see `data/make_german_forms.py`) those that need their own line.

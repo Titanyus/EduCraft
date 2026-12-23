@@ -440,8 +440,9 @@ pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, al
         if sign.annotations.iter().any(|a| a.start < span.end && a.end > span.start) {
             continue;
         }
-        let mut found: Vec<usize> = span.candidates.iter().filter_map(|id| id.parse().ok()).collect();
-        found.sort_unstable();
+        let mut ranked: Vec<(bool, usize)> = span.candidates.iter().filter_map(|id| Some((!span.preferred.contains(id), id.parse().ok()?))).collect();
+        ranked.sort_unstable();
+        let found: Vec<usize> = ranked.into_iter().map(|(_, index)| index).collect();
         if !cached.contains_key(&found) {
             let picture = first_picture(doc, &library, &found, &mut total);
             cached.insert(found.clone(), picture);

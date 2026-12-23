@@ -31,6 +31,9 @@ pub(super) struct Span<'a> {
     pub end: usize,
     status: Status,
     pub candidates: Vec<&'a str>,
+    /// Those of the candidates to show first; empty when none stands out.
+    #[serde(skip)]
+    pub preferred: BTreeSet<&'a str>,
 }
 
 #[derive(Default)]
@@ -91,6 +94,10 @@ fn resolve(_: &mut Session, params: &Value) -> Result<Value> {
     Ok(json!({ "text": text, "spans": spans(text, dictionary)? }))
 }
 
+fn has_umlaut(word: &str) -> bool {
+    word.contains(['ä', 'ö', 'ü'])
+}
+
 pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Value>) -> Result<Vec<Span<'a>>> {
     let nodes = dictionary_nodes(dictionary)?;
     let words: Vec<_> = text.unicode_word_indices().map(|(start, word)| (start, start + word.len(), super::sign_library::normalized(word))).collect();
@@ -111,7 +118,7 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
                 candidates = &node.candidates;
             }
         }
-        spans.push(Span { start, end: words[end_word].1, status: Status::Missing, candidates: candidates.to_vec() });
+        spans.push(Span { start, end: words[end_word].1, status: Status::Missing, candidates: candidates.to_vec(), preferred: BTreeSet::new() });
         first = end_word + 1;
     }
     let missing = spans.iter().filter(|span| span.candidates.is_empty()).map(|span| super::sign_library::normalized(&text[span.start..span.end]));
@@ -119,8 +126,20 @@ pub(super) fn spans<'a>(text: &str, dictionary: &'a serde_json::Map<String, Valu
     for span in spans.iter_mut().filter(|span| span.candidates.is_empty()) {
         let surface = super::sign_library::normalized(&text[span.start..span.end]);
         let Some(forms) = analyses.get(&surface) else { continue };
-        let ids: BTreeSet<_> =
-            forms.iter().filter_map(|form| nodes[0].next.get(form)).flat_map(|&node| nodes[node].candidates.iter().copied()).collect();
+        let mut known: Vec<(&str, &[&str])> = forms
+            .iter()
+            .filter_map(|form| Some((form.as_str(), nodes[*nodes[0].next.get(form)?].candidates.as_slice())))
+            .filter(|(_, ids)| !ids.is_empty())
+            .collect();
+        // `schöne` belongs to `schön`; `schon` was only a guess in case there is no such word.
+        let guesses: BTreeSet<String> =
+            known.iter().filter(|(form, _)| has_umlaut(form)).map(|(form, _)| super::german::without_umlauts(form)).collect();
+        known.retain(|(form, _)| !guesses.contains(*form));
+        // In lower case it is no noun: `ich wünsche` is `wünschen`, while `Wünsche` may be `Wunsch`.
+        if has_umlaut(&surface) && text[span.start..].starts_with(char::is_lowercase) {
+            span.preferred = known.iter().filter(|(form, _)| has_umlaut(form)).flat_map(|(_, ids)| ids.iter().copied()).collect();
+        }
+        let ids: BTreeSet<_> = known.into_iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
         span.candidates = ids.into_iter().collect();
     }
     for span in &mut spans {
