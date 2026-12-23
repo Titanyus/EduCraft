@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: deckcraft|pptx} → {data: base64}", has_doc, save_bytes_cmd),
-        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|deckcraft|outline|txt|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg; files carry the format's extension when path has none); gif adds frames, width, height, secondsPerSlide", has_doc, export),
+        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|deckcraft|outline|txt|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg; files carry the format's extension when path has none); pptx, potx and ppsx split sign text into pictures and text boxes and then add splitSignTexts and warning; gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
             query "file.info",
             "Info",
@@ -454,10 +454,24 @@ fn report_damage(s: &mut Session, damaged: &Damage) -> Result<()> {
     Ok(())
 }
 
+/// `reply`, plus what a file in `format` could not keep of `doc`'s sign text.
+fn with_sign_warning(mut reply: Value, doc: &Presentation, format: &str) -> Value {
+    let split = if crate::sign_export::splits_sign_text(format) { crate::sign_export::count(doc) } else { 0 };
+    if split > 0 {
+        reply["splitSignTexts"] = json!(split);
+        reply["warning"] = json!(crate::sign_export::WARNING);
+    }
+    reply
+}
+
 /// Encode the presentation in `format` (`deckcraft`, `pptx`, `potx`, `ppsx`, `outline`, `txt`, `pdf`, `gif`).
+/// The PowerPoint formats get sign text split into pictures and text boxes.
 pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
     match format {
-        f @ ("pptx" | "potx" | "ppsx") => deckcraft_pptx::export_as(doc, f).map_err(|e| EngineError::Other(e.to_string())),
+        f @ ("pptx" | "potx" | "ppsx") => {
+            let split = crate::sign_export::split(doc)?;
+            deckcraft_pptx::export_as(split.as_ref().unwrap_or(doc), f).map_err(|e| EngineError::Other(e.to_string()))
+        }
         "outline" => Ok(deckcraft_format::slides_to_outline(doc).into_bytes()),
         "txt" => Ok(outline_txt_bytes(&deckcraft_format::slides_to_outline(doc))),
         "rtf" => Ok(deckcraft_format::rtf::slides_to_rtf(doc).into_bytes()),
@@ -670,7 +684,7 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     write_file(&path, &bytes)?;
     mark_saved(s, Some(path.clone()))?;
-    Ok(json!({"path": path, "bytes": bytes.len()}))
+    Ok(with_sign_warning(json!({"path": path, "bytes": bytes.len()}), &s.doc()?.doc, format))
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
@@ -684,7 +698,7 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
 fn save_bytes_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let format = str_param(p, "format").unwrap_or("deckcraft");
     let bytes = save_bytes(&s.doc()?.doc, format)?;
-    Ok(json!({"data": base64_encode(&bytes), "bytes": bytes.len()}))
+    Ok(with_sign_warning(json!({"data": base64_encode(&bytes), "bytes": bytes.len()}), &s.doc()?.doc, format))
 }
 
 /// `scale` for rendering `doc`'s slides to an image: within 0.01–16, and small enough that the
@@ -843,7 +857,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         "pptx" | "potx" | "ppsx" | "deckcraft" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(&st.doc, &format)?;
             write_file(&path, &bytes)?;
-            Ok(json!({"path": path, "bytes": bytes.len()}))
+            Ok(with_sign_warning(json!({"path": path, "bytes": bytes.len()}), &st.doc, &format))
         }
         other => Err(bad("file.export", format!("unknown format `{other}`"))),
     }

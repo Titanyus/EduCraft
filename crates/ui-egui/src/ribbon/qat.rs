@@ -151,7 +151,12 @@ pub fn run_index(app: &mut SlideApp, index: usize) -> bool {
         return false;
     }
     let params = if q.params.is_null() { json!({}) } else { q.params };
-    let _ = app.run(&q.id, params);
+    if q.id == "file.save" && params.get("path").is_none() {
+        // As Cmd+S saves, with its questions.
+        app.save();
+    } else {
+        let _ = app.run(&q.id, params);
+    }
     true
 }
 

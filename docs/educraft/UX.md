@@ -41,7 +41,11 @@ Ziehe einen seitlichen Griff, um die Umbruchbreite zu ändern. Oben und unten ka
 
 Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält außerdem den separaten Button **Auswahl einrahmen**.
 
-Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
+Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. Für PowerPoint wird jeder Gebärdentext in eine Gruppe aus einzelnen Bildern und Textfeldern zerlegt, ein Textfeld je Wort. Das geht nur in eine Richtung: In der PowerPoint-Datei lässt er sich nicht mehr als Gebärdentext bearbeiten.
+
+- **Exportieren** fragt vorher nach und schreibt eine Kopie. Die geöffnete Präsentation behält ihren Gebärdentext.
+- **Speichern** und **Speichern unter** als PowerPoint bieten stattdessen eine EduCraft-Datei an. Speichern fragt je Präsentation nur einmal, bis das Programm geschlossen wird.
+- CLI und Automatisierung fragen nicht. Sie melden die Zahl der zerlegten Objekte als `splitSignTexts` und einen Text in `warning`.
 
 Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die Grundformsuche ist in [LIBRARY.md](LIBRARY.md#deutsche-flexionsformen) beschrieben.
 

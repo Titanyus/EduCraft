@@ -25,8 +25,10 @@ pub struct Layout {
     pub height: f64,
     /// Word or phrase targets in layout coordinates, with UTF-8 byte ranges.
     pub words: Vec<(std::ops::Range<usize>, Rect)>,
-    pub(crate) labels: Vec<Label>,
-    pub(crate) pictures: Vec<(MediaId, Rect)>,
+    /// The drawn text, one label per word or phrase in the order of `words`.
+    pub labels: Vec<Label>,
+    /// The drawn sign pictures in layout coordinates.
+    pub pictures: Vec<(MediaId, Rect)>,
     rows: Vec<Row>,
 }
 
@@ -43,10 +45,12 @@ struct Row {
     ink: (f64, f64),
 }
 
-pub(crate) struct Label {
+/// One word or phrase as it is drawn.
+pub struct Label {
     pub body: TextBody,
     pub text: TextLayout,
     pub rect: Rect,
+    /// Where the label's box begins in layout coordinates.
     pub x: f64,
     pub y: f64,
 }

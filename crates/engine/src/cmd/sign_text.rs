@@ -1244,7 +1244,6 @@ mod tests {
         assert!(loaded.media(media).is_some_and(|item| !item.data.is_empty()));
         let img = deckcraft_render::render_slide(&loaded, 0, &Default::default());
         assert!(img.pixels.chunks_exact(4).any(|p| p == color));
-        assert!(super::super::file::save_bytes(&loaded, "pptx").is_err());
         assert!(super::super::file::save_bytes(&loaded, "pdf")?.starts_with(b"%PDF-"));
         Ok(())
     }
