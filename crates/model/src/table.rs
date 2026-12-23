@@ -148,7 +148,11 @@ impl Table {
     /// The cells that hold sign text, with their row and column.
     pub fn sign_cells(&self) -> impl Iterator<Item = ((usize, usize), &crate::SignText)> {
         self.rows.iter().enumerate().flat_map(|(r, row)| {
-            row.cells.iter().enumerate().filter(|(_, cell)| !cell.is_covered()).filter_map(move |(c, cell)| Some(((r, c), cell.sign_text.as_deref()?)))
+            row.cells
+                .iter()
+                .enumerate()
+                .filter(|(_, cell)| !cell.is_covered())
+                .filter_map(move |(c, cell)| Some(((r, c), cell.sign_text.as_deref()?)))
         })
     }
     /// Insert an empty row before `at`. A merge the new row falls inside grows to cover it.

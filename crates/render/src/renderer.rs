@@ -519,7 +519,9 @@ impl Renderer {
                 self.track(m, cells.unwrap_or(Rect::new(0.0, 0.0, x.w, x.h)).inflate(2.0, 2.0));
                 let signs = table::sign_layouts(rctx, t);
                 let mut pictures = table::cell_pictures(rctx, t);
-                pictures.extend(signs.iter().flat_map(|(_, cell, _, layout)| layout.pictures.iter().map(|(id, at)| (*id, *at + cell.origin().to_vec2()))));
+                pictures.extend(
+                    signs.iter().flat_map(|(_, cell, _, layout)| layout.pictures.iter().map(|(id, at)| (*id, *at + cell.origin().to_vec2()))),
+                );
                 for (media, rect) in pictures {
                     let at = m * Affine::translate((rect.x0, rect.y0));
                     self.geometry_shape(ctx, f, rctx, &whole_picture(media), at, rect.width(), rect.height(), &st, depth);

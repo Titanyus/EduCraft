@@ -27,6 +27,12 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrangement(Arrangement::Stacked)
             .enabled(!cfg!(target_arch = "wasm32"))
             .show(ui);
+        Button::command("signtable.create")
+            .label(tl!("Rezeptseite"))
+            .icon(Icon::Table.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(!cfg!(target_arch = "wasm32"))
+            .show(ui);
         Button::command("arrange.frameSelection").label(tl!("Auswahl einrahmen")).icon(Icon::Shapes.id()).arrangement(Arrangement::Stacked).show(ui);
         Button::command(CommandRef::with_params("app.dialog", json!({"id":"signLibrary"})))
             .label(tl!("Gebärdenordner"))

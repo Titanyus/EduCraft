@@ -406,7 +406,7 @@ fn insert_row_like(t: &mut Table, at: usize, neighbour: usize) -> bool {
 
 /// Merging and splitting work on ordinary text and would lose signs or pictures.
 fn refuse_special(t: &Table, cmd: &str) -> Result<()> {
-    if t.has_special_cells() { Err(bad(cmd, "In einer Gebärdentabelle lassen sich Felder nicht verbinden oder teilen.")) } else { Ok(()) }
+    if t.has_special_cells() { Err(bad(cmd, "In einer Tabelle mit Gebärden lassen sich Felder nicht verbinden oder teilen.")) } else { Ok(()) }
 }
 
 /// Insert a column before `at` that looks like column `neighbour` (the one it is inserted beside):
@@ -499,15 +499,10 @@ fn merge(s: &mut Session, p: &Value) -> Result<Value> {
     let sel = s.doc()?.selection.cells;
     let from = cell_param(p, "from", "table.merge")?.or(sel.map(|c| c.1)).ok_or_else(|| bad("table.merge", "missing `from`"))?;
     let to = cell_param(p, "to", "table.merge")?.or(sel.map(|c| c.2)).ok_or_else(|| bad("table.merge", "missing `to`"))?;
-    with_table(
-        s,
-        p,
-        "table.merge",
-        move |t| {
-            refuse_special(t, "table.merge")?;
-            if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", "can't merge those cells")) }
-        },
-    )
+    with_table(s, p, "table.merge", move |t| {
+        refuse_special(t, "table.merge")?;
+        if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", "can't merge those cells")) }
+    })
 }
 
 fn split(s: &mut Session, p: &Value) -> Result<Value> {
