@@ -30,7 +30,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext einfügen",
             [],
             None,
-            "{text, x?, y?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
+            "{text, x?, y?, width?, framed?, cornerRadius?: pt, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
             has_slide,
             create
         ),
@@ -48,7 +48,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext bearbeiten",
             [],
             None,
-            "{id?, text?, library?, alphabet?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
@@ -299,6 +299,10 @@ fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) ->
     if let Some(value) = p.get("framed") {
         sign.framed = value.as_bool().ok_or_else(|| bad(command, "framed must be a boolean"))?;
     }
+    if let Some(value) = p.get("cornerRadius") {
+        sign.corner_radius =
+            value.as_f64().filter(|v| (0.0..=200.0).contains(v)).ok_or_else(|| bad(command, "Der Eckradius muss zwischen 0 und 200 pt liegen."))?;
+    }
     if let Some(value) = p.get("pictureScale") {
         sign.picture_scale =
             value.as_f64().filter(|v| (0.25..=4.0).contains(v)).ok_or_else(|| bad(command, "Die Bildgröße muss zwischen 25 und 400 % liegen."))?;
@@ -367,10 +371,18 @@ pub(crate) fn resize_frame(doc: &mut Presentation, sel: &crate::Selection, id: S
     frame.x += offset.x;
     frame.y += offset.y;
     if let Some(sh) = crate::shapes_mut(doc, sel).and_then(|shapes| deckcraft_model::find_shape_mut(shapes, id)) {
+        sh.geom = sign.outline(frame.w, frame.h);
         sh.sign_text = Some(sign);
         sh.xfrm = Some(frame);
     }
     Ok(())
+}
+
+/// Keep the corner radius just set on the outline of a sign text for its next sizes.
+pub(crate) fn adopt_outline(shape: &mut Shape) {
+    if let (Some(sign), Some(x)) = (&mut shape.sign_text, shape.xfrm) {
+        sign.adopt_outline(&shape.geom, x.w, x.h);
+    }
 }
 
 fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
@@ -393,7 +405,7 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     x.w = bounds.width * sx;
     x.h = bounds.height * sy;
     shape.xfrm = Some(x);
-    shape.geom = Geom::preset(if sign.framed { "roundRect" } else { "rect" });
+    shape.geom = sign.outline(x.w, x.h);
     shape.line = Some(if sign.framed { Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0) } else { Line::none() });
     shape.text = None;
     shape.text_box = false;
@@ -442,6 +454,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         line_spacing: 1.0,
         picture_gap: SignText::default_picture_gap(),
         min_height: 0.0,
+        corner_radius: SignText::default_corner_radius(),
     };
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let mut shape = Shape {
@@ -503,6 +516,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         line_spacing: 1.0,
         picture_gap: SignText::default_picture_gap(),
         min_height: 0.0,
+        corner_radius: SignText::default_corner_radius(),
     };
     let alphabet = alphabet(p, CONVERT)?;
     let mut unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
@@ -817,6 +831,80 @@ mod tests {
         s.execute("edit.undo", &json!({}))?;
         assert_eq!(sign(&s)?.text, "Ein Apfel");
         assert_eq!(shown(&s)?, [word("Apfel", "Apfel.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_frame_keeps_its_corner_radius_at_every_size() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel Brot", "framed": true}))?;
+        let radius = |s: &Session| -> Result<f64> {
+            let st = s.doc()?;
+            let shape = st.shapes().iter().find(|sh| sh.sign_text.is_some()).ok_or_else(|| bad(SET, "no sign text"))?;
+            let (Geom::Preset { adj, .. }, Some(x)) = (&shape.geom, shape.xfrm) else { return Err(bad(SET, "no outline")) };
+            Ok(adj.first().copied().unwrap_or(16_667.0) / 100_000.0 * x.w.min(x.h))
+        };
+        let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let first = radius(&s)?;
+        s.execute("shape.resize", &json!({"h": 300}))?;
+        assert!(same(radius(&s)?, first));
+        s.execute(SET, &json!({"cornerRadius": 20, "text": "Apfel\nBrot"}))?;
+        assert!(same(radius(&s)?, 20.0));
+        // A radius set on the outline itself holds as well.
+        s.execute("shape.adjust", &json!({"value": 10_000}))?;
+        let adjusted = radius(&s)?;
+        s.execute("shape.resize", &json!({"h": 200}))?;
+        assert!(same(radius(&s)?, adjusted));
+        Ok(())
+    }
+
+    #[test]
+    fn pictures_and_text_stand_in_the_middle_of_the_frame() -> Result<()> {
+        let library = TestLibrary::new("middle", &[("Apfel.png", 200)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel", "x": 100, "y": 60, "width": 200}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        for height in [None, Some(300)] {
+            if let Some(h) = height {
+                s.execute("shape.resize", &json!({"h": h}))?;
+            }
+            let st = s.doc()?;
+            let x = st.shapes().iter().find(|sh| sh.sign_text.is_some()).and_then(|sh| sh.xfrm).ok_or_else(|| bad(SET, "no box"))?;
+            let mut doc = (*st.doc).clone();
+            // Only the sign text, so every painted pixel is its own.
+            if let Some(slide) = doc.slides.first_mut() {
+                std::sync::Arc::make_mut(slide).shapes.retain(|sh| sh.sign_text.is_some());
+            }
+            let image = deckcraft_render::render_slide(&doc, 0, &Default::default());
+            let scale = f64::from(image.height) / crate::page_size(st).height;
+            let painted: Vec<_> = image
+                .pixels
+                .chunks_exact(image.width as usize * 4)
+                .enumerate()
+                .filter(|(_, row)| row.chunks_exact(4).any(|p| p[0] < 128 || p[1] < 128))
+                .map(|(y, _)| y as f64 / scale)
+                .collect();
+            let (Some(top), Some(bottom)) = (painted.first(), painted.last()) else { return Err(bad(SET, "nothing painted")) };
+            let (above, below) = (top - x.y, x.y + x.h - bottom);
+            assert!((above - below).abs() < 3.0, "{above} above, {below} below");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_word_stands_centered_under_its_picture() -> Result<()> {
+        let library = TestLibrary::new("under", &[("Ei.png", 200)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Ei", "width": 200}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let sign = sign(&s)?;
+        let st = s.doc()?;
+        let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(SET, "no slide"))?;
+        let layout = deckcraft_render::sign_text::layout(&ctx, &sign);
+        let text = deckcraft_render::sign_text::text_layout(&sign, &layout);
+        let (Some((_, word)), Some(line)) = (layout.words.first(), text.lines.first()) else { return Err(bad(SET, "no word")) };
+        let (picture, letters) = ((word.x0 + word.x1) / 2.0, (line.extent.0 + line.extent.1) / 2.0);
+        assert!((picture - letters).abs() < 1.0, "picture at {picture}, letters at {letters}");
         Ok(())
     }
 

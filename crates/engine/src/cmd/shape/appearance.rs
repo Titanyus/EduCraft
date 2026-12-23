@@ -18,6 +18,7 @@ pub(super) fn adjust(s: &mut Session, p: &Value) -> Result<Value> {
                 *slot = v;
             }
         }
+        super::super::sign_text::adopt_outline(sh);
         Ok(())
     })
 }

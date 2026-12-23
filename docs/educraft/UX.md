@@ -89,3 +89,4 @@ Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen
 - Klick auf ein Wort öffnet die Gebärden zur Auswahl. Das Auge blendet die Gebärde des Worts aus und wieder ein. Das Suchfeld durchsucht den ganzen Ordner beim Tippen und zeigt die drei besten Treffer.
 - Ein rotes X steht an der Stelle des Bildes, wenn keine Gebärde gefunden wurde, ein Fragezeichen, wenn mehrere passen. Beide sind nur beim Bearbeiten sichtbar und kommen nie in Export, Druck oder Präsentation.
 - „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.
+- Bilder und Text stehen senkrecht mittig im Objekt, auch in einem größer gezogenen Rahmen. Der Eckradius des Rahmens bleibt bei jeder Rahmengröße gleich (Standard 12 pt) und lässt sich in der Werkzeugpalette einstellen (`cornerRadius`).

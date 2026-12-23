@@ -286,9 +286,8 @@ impl Session {
         };
         self.edit(|doc, sel| {
             let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("adjust", "no slide"))?;
-            if let Some(sh) = deckcraft_model::find_shape_mut(list, id)
-                && let deckcraft_model::Geom::Preset { name, adj } = &mut sh.geom
-            {
+            let Some(sh) = deckcraft_model::find_shape_mut(list, id) else { return Ok(()) };
+            if let deckcraft_model::Geom::Preset { name, adj } = &mut sh.geom {
                 let defaults = deckcraft_geom::preset::adjust_defaults(name);
                 for (i, v) in &vals {
                     while adj.len() <= *i {
@@ -300,6 +299,7 @@ impl Session {
                     }
                 }
             }
+            cmd::sign_text::adopt_outline(sh);
             Ok(())
         })?;
         Ok(Value::Null)

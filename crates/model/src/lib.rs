@@ -398,9 +398,37 @@ pub struct SignText {
     /// Manual frame height in points. Zero lets the text determine the height.
     #[serde(default)]
     pub min_height: f64,
+    /// Corner radius of the frame in points, whatever the size of the frame.
+    #[serde(default = "SignText::default_corner_radius")]
+    pub corner_radius: f64,
 }
 
 impl SignText {
+    pub fn default_corner_radius() -> f64 {
+        12.0
+    }
+
+    /// The outline of the object at `w` × `h`. A preset's radius is relative to the shorter side,
+    /// so it has to be set again for every size.
+    pub fn outline(&self, w: f64, h: f64) -> Geom {
+        if !self.framed {
+            return Geom::preset("rect");
+        }
+        let side = w.min(h);
+        let adj = if side > 0.0 && self.corner_radius.is_finite() { (self.corner_radius / side * 100_000.0).clamp(0.0, 50_000.0) } else { 0.0 };
+        Geom::Preset { name: "roundRect".into(), adj: vec![adj] }
+    }
+
+    /// Take over a radius set on the outline itself, by its handle or `shape.adjust`.
+    pub fn adopt_outline(&mut self, geom: &Geom, w: f64, h: f64) {
+        if let Geom::Preset { name, adj } = geom
+            && name == "roundRect"
+            && let Some(adj) = adj.first()
+        {
+            self.corner_radius = w.min(h).max(0.0) * adj.clamp(0.0, 50_000.0) / 100_000.0;
+        }
+    }
+
     pub fn default_picture_gap() -> f64 {
         0.25
     }

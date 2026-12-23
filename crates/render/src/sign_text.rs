@@ -13,6 +13,10 @@ const LABEL_HEIGHT: f64 = 20.0;
 const PICTURE_TO_FONT: f64 = 2.25;
 const PICTURE_GAP: f64 = 4.0;
 const LINE_GAP: f64 = 5.0;
+/// Visible letters above and below the baseline, in font sizes. The part below is half a
+/// descender: the same for every word, so typing a `g` does not move the text.
+const CAP_HEIGHT: f64 = 0.72;
+const DESCENT: f64 = 0.1;
 pub const MAX_TEXT_BYTES: usize = 8_192;
 pub const MAX_PICTURES_PER_ANNOTATION: usize = 8;
 
@@ -35,6 +39,8 @@ struct Row {
     top: f64,
     baseline: f64,
     bottom: f64,
+    /// Where the pictures or letters of the row visibly begin and end.
+    ink: (f64, f64),
 }
 
 pub(crate) struct Label {
@@ -53,6 +59,7 @@ struct Unit<'a> {
     pictures: &'a [SignPicture],
     picture_height: f64,
     picture_gap: f64,
+    font_size: f64,
     align: Option<Align>,
     range: std::ops::Range<usize>,
 }
@@ -93,7 +100,9 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a 
         para.runs = runs;
     }
     let rect = Rect::new(0.0, 0.0, 1_000_000.0, LABEL_HEIGHT);
-    let label = deckcraft_text::layout(ctx, &Shape::default(), &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
+    // The layout reads insets, wrapping and anchor from the shape, not from the body beside it.
+    let shape = Shape { text: Some(body.clone()), text_box: true, ..Default::default() };
+    let label = deckcraft_text::layout(ctx, &shape, &body, &Opts { rect, fields: &NoFields, prompt_color: None, no_shrink: false });
     let text_width = label.content_width.max(0.0);
     let gaps = PICTURE_GAP * pictures.len().saturating_sub(1) as f64;
     let font_size = label.runs.iter().map(|run| run.size).fold(0.0, f64::max);
@@ -110,6 +119,7 @@ fn unit<'a>(ctx: &Ctx, text: &str, start: usize, sign: &SignText, pictures: &'a 
         pictures,
         picture_height: height * scale,
         picture_gap: if pictures.is_empty() { 0.0 } else { font_size * scale_or_default(sign.picture_gap, 0.0) },
+        font_size,
         align,
         range: start..start + text.len(),
     }
@@ -141,6 +151,8 @@ fn finish_line(
     };
     let extra_gap = if wrapped && align == Some(Align::Justify) && line.len() > 1 { slack / (line.len() - 1) as f64 } else { 0.0 };
     let mut text_height = LABEL_HEIGHT;
+    let row_baseline = text_y + max_baseline;
+    let mut ink: Option<(f64, f64)> = None;
     for (i, (x, unit)) in line.drain(..).enumerate() {
         let x = x + shift + i as f64 * extra_gap;
         let images_width = unit.pictures.iter().map(|p| picture_width(p, unit.picture_height)).sum::<f64>()
@@ -149,6 +161,9 @@ fn finish_line(
         let offset = max_baseline - baseline(&unit);
         let image_bottom = text_y + offset - unit.picture_gap;
         let image_top = image_bottom - unit.picture_height;
+        let top = if unit.pictures.is_empty() { row_baseline - CAP_HEIGHT * unit.font_size } else { image_top };
+        let bottom = row_baseline + DESCENT * unit.font_size;
+        ink = Some(ink.map_or((top, bottom), |ink| (ink.0.min(top), ink.1.max(bottom))));
         for pic in unit.pictures {
             let w = picture_width(pic, unit.picture_height);
             out.pictures.push((pic.media, Rect::new(image_x, image_top, image_x + w, image_bottom)));
@@ -176,6 +191,7 @@ fn finish_line(
         top: text_y,
         baseline: text_y + if max_baseline > 0.0 { max_baseline } else { text_height * 0.8 },
         bottom: text_y + text_height,
+        ink: ink.unwrap_or((text_y, text_y + text_height)),
     });
     *y = text_y + text_height + LINE_GAP * scale_or_default(sign.line_spacing, 0.0);
 }
@@ -361,5 +377,24 @@ pub fn layout(ctx: &Ctx, sign: &SignText) -> Layout {
     }
     finish_line(&mut out, &mut line, &mut y, width, false, sign, row_start..end);
     out.height = (y - LINE_GAP * scale_or_default(sign.line_spacing, 0.0) + PAD).max(sign.min_height.clamp(0.0, 100000.0));
+    center_vertically(&mut out);
     out
+}
+
+/// Leave the same visible space above the first row and below the last.
+fn center_vertically(out: &mut Layout) {
+    let (Some(first), Some(last)) = (out.rows.first(), out.rows.last()) else { return };
+    let shift = (out.height - first.ink.0 - last.ink.1) / 2.0;
+    for rect in out.words.iter_mut().map(|(_, rect)| rect).chain(out.pictures.iter_mut().map(|(_, rect)| rect)) {
+        rect.y0 += shift;
+        rect.y1 += shift;
+    }
+    for label in &mut out.labels {
+        label.y += shift;
+    }
+    for row in &mut out.rows {
+        for y in [&mut row.top, &mut row.baseline, &mut row.bottom, &mut row.ink.0, &mut row.ink.1] {
+            *y += shift;
+        }
+    }
 }
