@@ -182,7 +182,7 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
 }
 
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(305.0, 335.0);
+    let size = Vec2::new(305.0, 395.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
@@ -403,6 +403,13 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 ui.strong("Gebärdenbilder");
                 percent_setting(ui, "pictureScale", "Bildgröße", sign.picture_scale, 25.0, 10.0);
                 percent_setting(ui, "pictureGap", "Abstand Bild–Text", sign.picture_gap, 0.0, 5.0);
+                if sign.framed {
+                    ui.separator();
+                    ui.strong("Rahmen");
+                    if let Some(radius) = setting(ui, "Eckradius", sign.corner_radius, 0.0..=200.0, 1.0, UnitKind::Points) {
+                        change["cornerRadius"] = json!(radius);
+                    }
+                }
                 ui.separator();
                 ui.strong("Direkteingabe");
                 TextField::new(Word::plain("Direkteingabe"), Bind::bound(&mut text))
