@@ -71,13 +71,26 @@ Row 0 is the heading; the fields start in row 1. One noun in the singular for ea
 
 ## From a topic to a worksheet
 
-1. `new_presentation {"blank": true}`, then `design.slideSize {"preset": "a4", "orientation": "portrait"}`. The answer gives the width `w` and height `h` of the page in pt; place everything by them. Keep 30 pt free at the edges.
-2. `add_slide {"layout": "blank"}`.
-3. The heading: `add_text_box` with size 28.
-4. Three to six short sentences as sign text, one object for each paragraph, all with the same look. The answer gives the `id`; `inspect_slide` gives the real height of each box, so place the next one below it.
-5. One or two tasks that fit the topic, for example: match words and signs with a line (sign text with single words on the left, words in another order on the right), write the word under the sign (sign text with the word, then a line to write on), tick right or wrong. Write the instruction as a short sentence, as sign text too.
-6. `render_slide` and look: nothing overlaps, nothing leaves the page, the gaps are even. Correct it before you report.
-7. Save with `save_presentation` in the write folder as `.deckcraft`. For printing, also `export` a `.pdf`.
+`create_worksheet` makes the whole sheet in one step: A4 upright, a line for name and date, the heading with its sign, and your parts one below the other, on further pages when needed. It opens a new presentation; the teacher's stays as it is.
+
+    create_worksheet {
+      "title": "Der Apfel",
+      "picture": "Apfel",
+      "parts": [
+        {"kind": "text", "text": "Der Apfel ist rund. Ich esse den Apfel."},
+        {"kind": "match", "words": ["Apfel", "Messer", "schneiden"]},
+        {"kind": "write", "words": ["Apfel", "Messer", "Kuchen"]},
+        {"kind": "check", "statements": ["Der Apfel ist ein Tier.", "Ich schneide den Apfel."]}
+      ]}
+
+1. Before you write `match` and `write`, look up the words with `signtext.search {"query": "Apfel"}`. These tasks work only with words that have a sign; if one has none, nothing is made and the answer names the word.
+2. One or two texts of one to three short sentences, then two or three tasks. Words of the tasks come from the texts. In `check`, mix right and wrong statements and make each one clearly right or wrong.
+3. Every task brings its own short instruction. Give `instruction` only for a different one.
+4. `render_slide` for each page. To change a sentence: `signtext.set {"id", "text"}` with the `id` from `texts`; if the box grows, move what stands below it.
+5. Save with `save_presentation` in the write folder as `.deckcraft`. For printing, also `export` a `.pdf`.
+6. Report the words of `noSign` that carry meaning and all of `severalSigns`. The signs in `match` and `write` are pictures: another sign there means inserting another picture.
+
+A different kind of task, or a sheet across: `new_presentation {"blank": true}`, `design.slideSize {"preset": "a4", "orientation": "portrait"}` (the answer gives the width `w` and height `h` in pt; keep 30 pt free at the edges), `add_slide {"layout": "blank"}`, then place text boxes and sign texts yourself. `inspect_slide` gives the real height of each box. `signsheet.create` takes the same values as `create_worksheet` and adds the pages to the open presentation, in its size.
 
 ## Small presentations
 
