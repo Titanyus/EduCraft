@@ -12,17 +12,20 @@ macro_rules! tl {
     };
 }
 
-/// DeckCraft's identity for the update prompt and installed application menu.
+/// EduCraft's identity for the update prompt and installed application menu.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png")),
-    accent: Some([0xf0, 0x7a, 0x1e]),
-    ..craft::update::suite::DECKCRAFT
+    accent: Some([0x7a, 0x2c, 0xf0]),
+    developer: "EduCraft",
+    // Never DeckCraft's releases: installing one would replace EduCraft with the original.
+    ..craft::update::app::App::new("educraft", "EduCraft", "Teaching material with sign language support", "Titanyus/EduCraft")
 };
 
 /// Agents in the open window through the ArtCraft Launcher's switch (desktop).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
+mod app_version;
 pub mod backstage;
 pub mod canvas;
 pub mod confined_files;

@@ -11,6 +11,7 @@ use craft::ui::runtime::env::Label;
 use craft::ui::tile_grid::{CaptionPlace, ColumnRule, PictureEdge, Tile, TileGrid, TilePartEvent};
 use deckcraft_engine::Selection;
 use deckcraft_model::Presentation;
+use deckcraft_model::theme::theme_label;
 use egui::Rect;
 use std::sync::Arc;
 
@@ -101,8 +102,10 @@ pub(super) fn designer(app: &mut SlideApp, ui: &mut Ui) {
         .into_iter()
         .map(|(id, tip)| (format!("layout:{id}"), Label::from(Word::plain(tip))))
         .collect();
-    let themes: Vec<_> =
-        deckcraft_model::theme::builtin_themes().into_iter().map(|theme| (format!("theme:{}", theme.name), Label::from(theme.name))).collect();
+    let themes: Vec<_> = deckcraft_model::theme::builtin_themes()
+        .into_iter()
+        .map(|theme| (format!("theme:{}", theme.name), Label::from(theme_label(&theme.name).to_owned())))
+        .collect();
     let thumbs = Thumbnails::in_context(ui.ctx(), "deckcraft.ideas", ThumbnailOptions::new());
     if ideas.is_empty() {
         Text::new(Word::plain(tl!("Add a title with a picture or some text to get layout ideas."))).shade(Shade::Muted).show(ui);

@@ -9,7 +9,7 @@ use craft::update::updater::{self, Action, Status, Updater};
 
 use crate::SlideApp;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+const VERSION: &str = crate::flavor::version();
 
 /// What Help > Check for Updates… answers in Nightly, which ArtCraft Launcher updates.
 pub(crate) const NIGHTLY_UPDATES: &str = "DeckCraft Nightly is updated by ArtCraft Launcher";

@@ -1,4 +1,4 @@
-//! Windows only: embed the app icon and version info (VERSIONINFO) into `deckcraft.exe`, so it
+//! Windows only: embed the app icon and version info (VERSIONINFO) into `educraft.exe`, so it
 //! shows in Explorer, the taskbar, the Start menu and Alt-Tab.
 //!
 //! On every other target this does nothing. A missing resource compiler is a warning, so a
@@ -9,6 +9,8 @@
 //! the deeper nightly icon, `ProductName "DeckCraft Nightly"` and the exact prepared
 //! `DECKCRAFT_VERSION` as ProductVersion (the Launcher checks ProductVersion, not FileVersion).
 
+#[path = "../../crates/ui-egui/src/app_version.rs"]
+mod app_version;
 #[path = "src/build_channel.rs"]
 mod build_channel;
 
@@ -41,7 +43,7 @@ fn main() {
             }
         }
     } else {
-        std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
+        app_version::EDUCRAFT_VERSION.to_string()
     };
     println!("cargo:rustc-env=DECKCRAFT_BUILT_VERSION={built_version}");
 
@@ -50,12 +52,16 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "DeckCraft Nightly" } else { "DeckCraft" })
-        .set("FileDescription", if nightly { "DeckCraft Nightly presentations" } else { "DeckCraft presentations" })
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the DeckCraft authors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "deckcraft.exe")
-        .set("InternalName", "deckcraft");
+        .set("ProductName", if nightly { "DeckCraft Nightly" } else { "EduCraft" })
+        .set("FileDescription", if nightly { "DeckCraft Nightly presentations" } else { "EduCraft presentations" })
+        .set("CompanyName", "EduCraft")
+        .set("LegalCopyright", "Copyright (c) the DeckCraft and EduCraft authors. MIT OR Apache-2.0.")
+        .set("OriginalFilename", "educraft.exe")
+        .set("InternalName", "educraft");
+    res.set("ProductVersion", &built_version).set("FileVersion", &built_version);
+    // Explorer reads the numbers, not the strings: major.minor.patch.0, 16 bits each.
+    let numbers = built_version.split(['.', '-']).take(3).fold(0u64, |v, part| v << 16 | u64::from(part.parse::<u16>().unwrap_or(0))) << 16;
+    res.set_version_info(winresource::VersionInfo::FILEVERSION, numbers).set_version_info(winresource::VersionInfo::PRODUCTVERSION, numbers);
     if nightly {
         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);
@@ -65,6 +71,6 @@ fn main() {
             eprintln!("embedding Windows resources failed: {e}");
             std::process::exit(1);
         }
-        println!("cargo:warning=deckcraft.exe built without icon/version resources: {e}");
+        println!("cargo:warning=educraft.exe built without icon/version resources: {e}");
     }
 }

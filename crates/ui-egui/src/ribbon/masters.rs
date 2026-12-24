@@ -8,6 +8,7 @@ use craft::ui::display::Divider;
 use craft::ui::layout_components::Stack;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
+use deckcraft_model::theme::theme_label;
 
 /// Preserve, and whether the open master or layout has a title or any footer placeholder.
 fn master_checks(app: &SlideApp) -> (bool, bool, bool) {
@@ -71,7 +72,11 @@ pub(crate) fn slide_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
         Menu::new(tl!("Themes")).opened_by(&opener.response, Trigger::Click).show(ui, |ui, cx| {
             for theme in deckcraft_model::theme::builtin_themes() {
-                if MenuItem::command(CommandRef::with_params("design.theme", json!({"name": theme.name}))).label(theme.name).show(ui).ran {
+                if MenuItem::command(CommandRef::with_params("design.theme", json!({"name": theme.name})))
+                    .label(theme_label(&theme.name).to_owned())
+                    .show(ui)
+                    .ran
+                {
                     cx.request_close();
                 }
             }
