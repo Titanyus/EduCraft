@@ -40,19 +40,22 @@ pub fn read_file_limited(path: &str, _limit: u64, _too_large: &str) -> Result<Ve
     read_file(path)
 }
 
+/// A file opened by [`open_file`].
+pub type FileReader = std::io::BufReader<std::fs::File>;
+
 /// The file at `path` opened for reading parts of it, inside the automation read root when there is one.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn open_file(path: &str) -> Result<std::fs::File, String> {
+pub fn open_file(path: &str) -> Result<FileReader, String> {
     crate::file_access::check_read(path)?;
     let file = std::fs::File::open(path).map_err(|error| format!("{path}: {error}"))?;
     if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
         return Err(format!("{path}: not a regular file"));
     }
-    Ok(file)
+    Ok(std::io::BufReader::new(file))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn open_file(path: &str) -> Result<std::fs::File, String> {
+pub fn open_file(path: &str) -> Result<FileReader, String> {
     Err(format!("{path}: files are opened through the browser on the web"))
 }
 
