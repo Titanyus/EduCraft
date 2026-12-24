@@ -1275,8 +1275,14 @@ fn the_three_sign_objects_have_their_common_tools_in_the_same_places() {
         let edit = if command == "signtext.create" { "Gebärdentext bearbeiten" } else { "Text bearbeiten" };
         let corner = h.get_by_role_and_label(Role::Button, edit).rect().min;
         let mut found = Vec::new();
-        for name in ["Presets für Gebärdentext", "Eigene Zuordnungen", "Drehwinkel auf 0° zurücksetzen", "Hintergrundfarbe", "Eine Ebene nach hinten"]
-        {
+        for name in [
+            "Presets für Gebärdentext",
+            "Eigene Zuordnungen",
+            "Drehwinkel auf 0° zurücksetzen",
+            "In Einzelteile auflösen",
+            "Hintergrundfarbe",
+            "Eine Ebene nach hinten",
+        ] {
             found.push((name, h.get_by_role_and_label(Role::Button, name).rect().min - corner));
         }
         for name in ["Schriftgröße", "Wortabstand", "Zeilenabstand", "Bildgröße", "Abstand Bild–Text"] {
