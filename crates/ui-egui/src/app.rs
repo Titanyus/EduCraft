@@ -187,7 +187,6 @@ impl SlideApp {
             last_outline: json!("tx1"),
             last_font_color: None,
             last_sign_background: None,
-            last_sign_frame: None,
             table_pen: json!({"width": 1.0}),
             session,
             services: Services::default(),
