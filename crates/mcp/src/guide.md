@@ -71,7 +71,7 @@ Row 0 is the heading; the fields start in row 1. One noun in the singular for ea
 
 ## From a topic to a worksheet
 
-1. `new_presentation {"blank": true}`, then `design.slideSize {"preset": "a4", "orientation": "portrait"}`. The page is then 540 wide and 780 high (pt). Keep 30 pt free at the edges.
+1. `new_presentation {"blank": true}`, then `design.slideSize {"preset": "a4", "orientation": "portrait"}`. The answer gives the width `w` and height `h` of the page in pt; place everything by them. Keep 30 pt free at the edges.
 2. `add_slide {"layout": "blank"}`.
 3. The heading: `add_text_box` with size 28.
 4. Three to six short sentences as sign text, one object for each paragraph, all with the same look. The answer gives the `id`; `inspect_slide` gives the real height of each box, so place the next one below it.
