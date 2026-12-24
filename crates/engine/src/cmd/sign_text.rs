@@ -395,7 +395,7 @@ pub(crate) fn adopt_outline(shape: &mut Shape) {
     }
 }
 
-fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
+pub(super) fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
     let st = s.doc()?;
     let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(command, "Kein Folienlayout vorhanden."))?;
     place(&ctx, shape, sign, reflow);
@@ -429,8 +429,24 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     shape.sign_text = Some(sign);
 }
 
+/// Turn a scale of the whole object, which its sizes do not tell, into the width of `sign`.
+pub(super) fn unscale(s: &Session, shape: &Shape, sign: &mut SignText, command: &str) -> Result<()> {
+    let st = s.doc()?;
+    let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(command, "Kein Folienlayout vorhanden."))?;
+    let (Some(prior), Some(x)) = (&shape.sign_text, shape.xfrm) else { return Ok(()) };
+    let drawn = deckcraft_render::sign_text::layout(&ctx, prior);
+    let (sx, sy) = (x.w / drawn.width, x.h / drawn.height);
+    if (sx - 1.0).abs() > 1e-6 {
+        sign.width = x.w.clamp(60.0, 4000.0);
+    }
+    if (sy - 1.0).abs() > 1e-6 {
+        sign.min_height *= sy;
+    }
+    Ok(())
+}
+
 /// The line width `frameWidth` asks for, which only a framed object has.
-fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
+pub(super) fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
     let Some(value) = p.get("frameWidth") else { return Ok(None) };
     if !sign.framed {
         return Err(bad(command, "Schalte zuerst den Rahmen ein."));
@@ -439,7 +455,7 @@ fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>>
     width.map(Some).ok_or_else(|| bad(command, "Die Linienstärke muss zwischen 0,5 und 20 pt liegen."))
 }
 
-fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
+pub(super) fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
     if let (Some(line), Some(width)) = (&mut shape.line, width) {
         line.width = Some(width);
     }
@@ -475,7 +491,7 @@ pub(super) fn store(doc: &mut Presentation, sel: &crate::Selection, at: SignAt, 
     Ok(())
 }
 
-fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
+pub(super) fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
     let selection = &s.doc()?.selection;
     if selection.target != Target::Slides {
         return Err(bad(command, "Gebärdentext ist auf Folien verfügbar."));
@@ -503,7 +519,7 @@ fn located(s: &Session, p: &Value, command: &str) -> Result<SignAt> {
 }
 
 /// The unlocked object at `at` and its sign text.
-fn load(s: &Session, at: SignAt, command: &str) -> Result<(Shape, SignText)> {
+pub(super) fn load(s: &Session, at: SignAt, command: &str) -> Result<(Shape, SignText)> {
     let shape = s.doc()?.shape(at.shape).filter(|sh| !sh.locked).ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
     let missing = if at.cell.is_some() { NO_SIGN_CELL } else { "Wähle ein Gebärdenobjekt aus." };
     let sign = shape.sign_at(at.cell).ok_or_else(|| bad(command, missing))?;
@@ -609,7 +625,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"id": id, "unresolved": unresolved}))
 }
 
-fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
+pub(super) fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
     s.edit(|doc, sel| {
         let target = crate::shapes_mut(doc, sel)
             .and_then(|tree| deckcraft_model::find_shape_mut(tree, shape.id))
@@ -675,7 +691,7 @@ fn set_table(s: &mut Session, id: ShapeId, p: &Value) -> Result<Value> {
 }
 
 /// Run `change` on every sign text cell of table `id`; what it returns, each with its `cell`.
-fn change_cells(
+pub(super) fn change_cells(
     s: &mut Session,
     id: ShapeId,
     command: &str,

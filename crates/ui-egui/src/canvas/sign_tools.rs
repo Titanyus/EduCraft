@@ -384,6 +384,8 @@ impl Setting {
     fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
         let name = Word::plain(crate::i18n::t(self.label));
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name).layout(FieldLayout::Inside);
+        // Whole numbers only. A fraction the text brought along shows until the value is changed.
+        let decimals = if ui.input(|input| input.pointer.primary_down()) || self.value.fract().abs() < 1e-6 { 0 } else { 2 };
         let shown = ui.allocate_ui(Vec2::new(90.0, 24.0), |ui| {
             Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
                 NumberField::new(name, Bind::given(Some(self.value)))
@@ -392,6 +394,8 @@ impl Setting {
                     .scrub_step(self.drag)
                     .scrub_by_label()
                     .unit_kind(self.unit)
+                    .commit_decimals(0)
+                    .max_decimals(decimals)
                     .step_arrows(StepArrows::Trailing)
                     .sizing(Sizing::FillWidth)
                     .show(ui)
@@ -405,7 +409,7 @@ impl Setting {
         *live |= dragged;
         let cancelled = matches!(events.last(), Some(EditEvent::Cancel { .. }));
         let new = if dragged || cancelled { events.value() } else { events.committed() };
-        new.copied().flatten().filter(|new| (new - self.value).abs() > 1e-9)
+        new.copied().flatten().map(f64::round).filter(|new| (new - self.value).abs() > 1e-9)
     }
 }
 
@@ -510,7 +514,15 @@ fn change_fields(app: &mut SlideApp, ui: &Ui, target: Target, command: &str, mut
 }
 
 /// Sizes of the cover: of all fields, or of the heading while that is in use.
-fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mut serde_json::Value, live: &mut bool) {
+fn cover_look(
+    app: &mut SlideApp,
+    ui: &mut Ui,
+    target: Target,
+    texts: &[Shown],
+    current: (usize, usize),
+    change: &mut serde_json::Value,
+    live: &mut bool,
+) {
     let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
     let heading = look.arrangement != SignArrangement::Card;
     change["heading"] = json!(heading);
@@ -530,8 +542,19 @@ fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mu
     let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
     let setting =
         Setting { icon: Icon::FontGrow, label: "Schriftgröße", value: size, range: 1.0..=4000.0, step: 1.0, drag: 0.25, unit: UnitKind::Points };
-    if let Some(size) = setting.show(ui, live) {
-        change["size"] = json!(size);
+    ui.horizontal(|ui| {
+        if let Some(size) = setting.show(ui, live) {
+            change["size"] = json!(size);
+        }
+        reset_rotation(app, ui, target);
+    });
+}
+
+/// The button that turns the object back upright.
+fn reset_rotation(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    let turned = app.session.active().and_then(|st| st.shape(target.shape)?.xfrm).is_some_and(|x| x.rot != 0.0);
+    if IconButton::new(Icon::RotateReset.id()).label(tl!("Drehwinkel auf 0° zurücksetzen")).enabled(turned).show(ui).clicked() {
+        let _ = app.run("shape.rotate", json!({"ids": [target.shape], "deg": 0}));
     }
 }
 
@@ -834,7 +857,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     field_change = field_tools(ui, cover, current);
                     ui.separator();
                     crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
-                    cover_look(ui, &texts, current, &mut cover_change, &mut live);
+                    cover_look(app, ui, target, &texts, current, &mut cover_change, &mut live);
                     return;
                 }
                 if let Some(rows) = rows {
@@ -857,7 +880,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                ui.horizontal(|ui| {
+                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    super::sign_presets::button(app, ui, target.shape);
+                    reset_rotation(app, ui, target);
+                });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
                     if let Some(percent) = setting.show(ui, &mut live) {
@@ -879,7 +906,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if let Some(radius) = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
                             change["cornerRadius"] = json!(radius);
                         }
-                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 0.5..=20.0, 0.5, 0.1).show(ui, &mut live) {
+                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1).show(ui, &mut live) {
                             change["frameWidth"] = json!(width);
                         }
                     });

@@ -383,6 +383,7 @@ impl SlideApp {
                 }
             }
             "app.qat" => return qat::command(self, p),
+            "app.signPreset" => return crate::canvas::sign_presets::command(self, p),
             "app.find" | "app.replace" if self.session.active().is_some() => {
                 self.open_dialog("find", json!({"replace": id == "app.replace"}));
             }

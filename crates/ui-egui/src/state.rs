@@ -94,6 +94,8 @@ pub struct UiState {
     pub picture_library: Option<String>,
     /// Pictures for the initials of names in sign text: `pms` or `fingeralphabet`.
     pub sign_alphabet: String,
+    /// Named looks of sign text.
+    pub sign_presets: Vec<crate::canvas::sign_presets::SignPreset>,
     /// Local WCAP packages and personal image files in the icon library.
     pub icon_library_sources: Vec<String>,
     /// Optional override for the directory scanned for WCAP packages.
@@ -133,6 +135,7 @@ impl Default for UiState {
             sign_library: None,
             picture_library: None,
             sign_alphabet: "pms".into(),
+            sign_presets: Vec::new(),
             icon_library_sources: Vec::new(),
             icon_library_folder: None,
         }
@@ -186,6 +189,7 @@ impl UiState {
         self.recent.retain(|p| !p.is_empty() && p.len() <= 4096 && !p.contains('\0'));
         self.recent.dedup();
         self.recent.truncate(RECENT_MAX);
+        crate::canvas::sign_presets::sanitize(&mut self.sign_presets);
         self
     }
 }
