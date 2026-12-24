@@ -25,6 +25,8 @@ Die zuletzt betrachteten zwei Ribbon-Screenshots zeigen insbesondere die schlank
 
 Mit dem Rahmenbefehl berechnet das PowerPoint-Makro die äußeren Grenzen der aktuell ausgewählten Objekte und zeichnet mit etwas Abstand ein abgerundetes Rechteck dahinter. Sind Textfeld und Gebärdenbilder gemeinsam ausgewählt, umfasst der Rahmen beides. Er wird als eigene Form angelegt und folgt späteren Änderungen der Auswahl oder ihrer Objekte nicht automatisch.
 
+Mehrere Objekte wählst du mit der Maus aus: auf einer freien Stelle der Folie oder daneben ansetzen und einen Rahmen aufziehen. Es genügt, wenn der Rahmen ein Objekt berührt.
+
 In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem abgerundeten Rahmen. Der Befehl steht im Menü **Anordnen**, im Kontextmenü der Auswahl und für Automatisierung als `arrange.frameSelection` zur Verfügung. Beim Bearbeiten der Gruppe passt sich der Rahmen an geänderte Objektmaße an.
 
 ## Natives Gebärdentextobjekt
