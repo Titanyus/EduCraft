@@ -1063,7 +1063,7 @@ pub fn export(p: &Presentation) -> Result<Vec<u8>, PptxError> {
 pub fn export_as(p: &Presentation, ext: &str) -> Result<Vec<u8>, PptxError> {
     let has_sign_text = |shapes: &[Shape]| {
         let mut found = false;
-        deckcraft_model::walk(shapes, &mut |sh, _| found |= sh.sign_text.is_some());
+        deckcraft_model::walk(shapes, &mut |sh, _| found |= sh.has_sign_content());
         found
     };
     if p.slides.iter().any(|s| has_sign_text(&s.shapes))

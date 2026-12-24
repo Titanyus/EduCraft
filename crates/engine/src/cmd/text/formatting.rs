@@ -73,7 +73,7 @@ pub(crate) fn format_run_levels(
                 let range = crate::cmd::table::selected_range(cells, id, t);
                 for (r, row) in t.rows.iter_mut().enumerate() {
                     for (c, cell) in row.cells.iter_mut().enumerate() {
-                        if crate::cmd::table::in_range(range, r, c) {
+                        if crate::cmd::table::in_range(range, r, c) && !cell.is_special() {
                             if cell.text.paragraphs.is_empty() {
                                 cell.text.paragraphs.push(Default::default());
                             }
@@ -258,7 +258,7 @@ pub(crate) fn format_para(s: &mut Session, f: &(dyn Fn(&mut deckcraft_model::tex
                 let range = crate::cmd::table::selected_range(cells, id, t);
                 for (r, row) in t.rows.iter_mut().enumerate() {
                     for (c, cell) in row.cells.iter_mut().enumerate() {
-                        if crate::cmd::table::in_range(range, r, c) {
+                        if crate::cmd::table::in_range(range, r, c) && !cell.is_special() {
                             cell.text.paragraphs.iter_mut().for_each(f);
                         }
                     }

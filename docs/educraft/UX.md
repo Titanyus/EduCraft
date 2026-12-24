@@ -29,21 +29,56 @@ In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem 
 
 ## Natives Gebärdentextobjekt
 
-Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Gebärdentext** oder **In Gebärdentext umwandeln** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du über **Gebärden → Gebärdenordner** oder unter **Optionen → Gebärdentext → Gebärdenordner**. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
+Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Gebärdentext** oder **In Gebärdentext umwandeln** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du in den Einstellungen unter **Verzeichnisse → Gebärden**. Solange kein Ordner festgelegt ist, führt der Knopf **Gebärdenordner festlegen** im Tab **Gebärden** dorthin. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
 
-Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Im Tab **Gebärden** kannst du unter **Schrift** die Schriftart auswählen, die Größe auswählen oder eintippen und Schriftfarbe und Textmarkerfarbe festlegen. Dazu kommen Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen und das Löschen der Formatierung. Unter **Ausrichtung** findest du linksbündig, zentriert, rechtsbündig und Blocksatz.
+Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Dieselben Funktionen stehen auch im Werkzeugfenster am Objekt: Schriftart, Schriftgröße, Schriftfarbe und Textmarkerfarbe, Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen, das Löschen der Formatierung sowie linksbündig, zentriert, rechtsbündig und Blocksatz.
 
-Am ausgewählten Objekt erscheint ein Werkzeugfenster. Unter **Direkteingabe** kannst du mehrzeilig weiterschreiben. Die Folie zeigt den Text sofort. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
+Am ausgewählten Objekt erscheint ein Werkzeugfenster. Schreibe direkt auf der Folie weiter, ein Doppelklick setzt den Cursor. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
 
-Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abstand zwischen Bild und Text stehen zusammen. Klicke für eine genaue Eingabe auf den Zahlenwert. 100 % Zeilenabstand entspricht 5 pt zusätzlichem Platz zwischen zwei vollständigen Wort-Bild-Zeilen. Der Abstand zwischen Bild und Text beträgt anfangs 25 % der jeweiligen Schriftgröße. Bei 16 pt sind das 4 pt, bei 32 pt sind es 8 pt. Die unabhängige Bildskalierung ändert diesen Abstand nicht. Beim Einstellen bleibt das Werkzeugfenster an seinem Platz.
+Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abstand zwischen Bild und Text stehen darunter. Klicke für eine genaue Eingabe auf den Zahlenwert. 100 % Zeilenabstand entspricht 5 pt zusätzlichem Platz zwischen zwei vollständigen Wort-Bild-Zeilen. Der Abstand zwischen Bild und Text beträgt anfangs 25 % der jeweiligen Schriftgröße. Bei 16 pt sind das 4 pt, bei 32 pt sind es 8 pt. Die unabhängige Bildskalierung ändert diesen Abstand nicht. Beim Einstellen bleibt das Werkzeugfenster an seinem Platz.
 
 Ziehe einen seitlichen Griff, um die Umbruchbreite zu ändern. Oben und unten kannst du eine Mindesthöhe vorgeben. Das Objekt wächst mit dem Inhalt. Ziehe den unteren Griff bis zum Inhalt zurück, um überschüssigen Platz zu entfernen.
 
-Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält außerdem den separaten Button **Auswahl einrahmen**.
+Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält die drei Funktionen **Gebärdentext**, **Auswahl einrahmen** und **Icon-Bibliothek**.
 
-Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. PowerPoint-Export ist für Präsentationen mit nativen Gebärdentextobjekten gesperrt.
+Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. Für PowerPoint wird jeder Gebärdentext in eine Gruppe aus einzelnen Bildern und Textfeldern zerlegt, ein Textfeld je Wort. Das geht nur in eine Richtung: In der PowerPoint-Datei lässt er sich nicht mehr als Gebärdentext bearbeiten.
+
+- **Exportieren** fragt vorher nach und schreibt eine Kopie. Die geöffnete Präsentation behält ihren Gebärdentext.
+- **Speichern** und **Speichern unter** als PowerPoint bieten stattdessen eine EduCraft-Datei an. Speichern fragt je Präsentation nur einmal, bis das Programm geschlossen wird.
+- CLI und Automatisierung fragen nicht. Sie melden die Zahl der zerlegten Objekte als `splitSignTexts` und einen Text in `warning`.
 
 Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `signtext.inspect`. `signtext.convert` akzeptiert den lokalen Bildordner als `library`. Über `dictionary` und `images` können stattdessen bereits eingebettete Medien aufgelöst werden. Unbekannte oder mehrdeutige Wörter bleiben als Text stehen. Die Grundformsuche ist in [LIBRARY.md](LIBRARY.md#deutsche-flexionsformen) beschrieben.
+
+## Rezeptseite
+
+**Gebärden → Rezeptseite** fügt eine Tabelle mit zwei Spalten ein. Sie bleibt ein einziges Objekt.
+
+- Links nimmt jedes Feld ein eigenes Bild auf. Klicke auf **Bild einfügen**. Bei ausgewählter Tabelle ändert ein Klick das Bild, das × entfernt es. Das Bild wird vollständig und unverzerrt gezeigt.
+- Rechts schreibst du mit einem Doppelklick in das Feld. Nach kurzer Tipp-Pause erscheinen die Gebärden über den Wörtern. Mit Tab geht es in die nächste Zeile, in der letzten Zeile kommt eine neue dazu.
+- Ein Klick auf ein Wort der ausgewählten Tabelle öffnet die Gebärdenauswahl wie beim Gebärdentext.
+- Das Werkzeugfenster fügt über und unter der genannten Zeile eine neue ein oder löscht sie. Bildgröße, Abstände und Schriftgröße gelten für die ganze Tabelle.
+- Linien und Spaltenbreiten änderst du wie bei jeder Tabelle. Felder lassen sich hier nicht verbinden oder teilen.
+
+In der Gebärdenauswahl setzt **+ Weitere Gebärde daneben** die nächste gewählte Gebärde neben die vorhandene, etwa Nuss und Creme über „Nusscreme“. Das gilt auch im Gebärdentext. Ein Wort kann bis zu acht Gebärden haben.
+
+In PowerPoint wird daraus eine gewöhnliche Tabelle. Bilder, Gebärden und Wörter liegen als Gruppe darüber.
+
+Die CLI verwendet `signtable.create` und `signtable.picture`. Die Befehle `signtext.*` nehmen das Feld als `cell` an, zum Beispiel `[0, 1]`.
+
+## Rezept-Deckblatt
+
+**Gebärden → Rezept-Deckblatt** fügt eine Überschrift und darunter Felder in Reihen zu höchstens vier ein. Alles zusammen bleibt ein einziges Objekt.
+
+- Die Überschrift zeigt ihre Gebärden hinter dem Text, auch mehrere.
+- In jedem Feld steht unten zentriert das Wort, rechts darüber eine Gebärde und links oben das Bild. Mit Tab geht es ins nächste Feld, nach dem letzten kommt ein neues dazu.
+- Mengen wie „170g“ bleiben Text. Passen mehrere Wörter eines Feldes zu Gebärden, zeigt es die des längsten Wortes. Wählst du für ein anderes Wort eine Gebärde aus, tritt sie an ihre Stelle.
+- Das Bild kommt aus dem **Bilder-Ordner**, den du in den Einstellungen unter **Verzeichnisse** festlegst. Die Dateien heißen nach dem Gegenstand, etwa `Schneebesen.jpg`. Ändert sich das Wort, ändert sich auch das Bild. Ein selbst gewähltes Bild bleibt.
+- Ein Klick auf das Bild sucht im Bilder-Ordner oder fügt ein eigenes Bild ein. Ohne Bilder-Ordner öffnet sich gleich die Dateiauswahl.
+- Das Werkzeugfenster fügt Felder hinzu, entfernt und verschiebt sie. Bildgröße, Abstand und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
+
+In PowerPoint wird daraus wie bei der Rezeptseite eine gewöhnliche Tabelle mit einer Gruppe darüber.
+
+Die CLI verwendet `signcover.create`, `signcover.addField`, `signcover.removeField`, `signcover.moveField`, `signcover.set` und `signcover.findPictures`. Einzelne Bilder setzt `signtable.picture`.
 
 ## Icon-Bibliothek
 
@@ -57,7 +92,7 @@ Die Bilder bleiben in den Paketen. Beim Start liest EduCraft im Hintergrund nur 
 
 EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden in der Präsentation gespeichert. Der Gebärdenordner für die automatische Wortzuordnung wird separat ausgewählt.
 
-Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Ordner neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Bibliotheksordner wählen…** kannst du stattdessen einen bestehenden Ordner auswählen.
+Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Ordner neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Bibliotheksordner wählen…** kannst du stattdessen einen bestehenden Ordner auswählen. Beides findest du auch in den Einstellungen unter **Verzeichnisse → Icons**.
 
 ## Drei Interaktionsebenen (Vorschlag)
 
@@ -95,3 +130,7 @@ Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen
 - Klick auf ein Wort öffnet die Gebärden zur Auswahl. Das Auge blendet die Gebärde des Worts aus und wieder ein. Das Suchfeld durchsucht den ganzen Ordner beim Tippen und zeigt die drei besten Treffer.
 - Ein rotes X steht an der Stelle des Bildes, wenn keine Gebärde gefunden wurde, ein Fragezeichen, wenn mehrere passen. Beide sind nur beim Bearbeiten sichtbar und kommen nie in Export, Druck oder Präsentation.
 - „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.
+- Bilder und Text stehen senkrecht mittig im Objekt, auch in einem größer gezogenen Rahmen. Der Eckradius des Rahmens bleibt bei jeder Rahmengröße gleich (Standard 12 pt) und lässt sich in der Werkzeugpalette einstellen (`cornerRadius`).
+- Die Linienstärke des Rahmens steht neben dem Eckradius (`frameWidth`) und geht mit nach PowerPoint.
+- Die Werkzeugpalette zeigt Symbole statt Beschriftungen, bei Werten im Zahlenfeld, der Name erscheint beim Zeigen. Werte ändern sich durch Tippen, mit den Pfeilen oder durch Ziehen mit der Maus auf Symbol oder Feld. Die Folie folgt sofort, ein Zug ist ein Schritt für „Rückgängig“.
+- **Gebärden → Gebärdentext** ohne markiertes Textfeld legt einen leeren Gebärdentext mit Cursor an, ein leeres Textfeld wird dazu umgewandelt. Die Bilder erscheinen beim Tippen.

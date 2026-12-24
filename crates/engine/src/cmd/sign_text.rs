@@ -22,6 +22,7 @@ const INSPECT: &str = "signtext.inspect";
 const REFRESH: &str = "signtext.refresh";
 const HIDE: &str = "signtext.hideSign";
 const TO_TEXT: &str = "signtext.toText";
+const NO_SIGN_CELL: &str = "Dieses Tabellenfeld enthält keinen Gebärdentext.";
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
@@ -30,7 +31,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext einfügen",
             [],
             None,
-            "{text, x?, y?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
+            "{text?: without it an empty object opens for typing, x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
             has_slide,
             create
         ),
@@ -39,7 +40,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "In Gebärdentext umwandeln",
             [],
             None,
-            "{id?, framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?: a text box (an empty one opens for typing), framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -48,13 +49,13 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext bearbeiten",
             [],
             None,
-            "{id?, text?, library?, alphabet?, width?, framed?, pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, cell?: [r, c] of a table (without it and without text the options go to all its sign text), text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
-        cmd!(query "signtext.inspect", "Gebärdentext prüfen", [], None, "{id?} → original text, picture annotations and layout options", has_selection, inspect),
+        cmd!(query "signtext.inspect", "Gebärdentext prüfen", [], None, "{id?, cell?: [r, c] of a table} → original text, picture annotations and layout options", has_selection, inspect),
         cmd!(query "signtext.alternatives", "Alternative Gebärden suchen", [], None,
-            "{id?, start, end, library, alphabet?} → possible images for a word or phrase", has_selection, alternatives),
+            "{id?, cell?: [r, c] of a table, start, end, library, alphabet?} → possible images for a word or phrase", has_selection, alternatives),
         cmd!(query "signtext.checkLibrary", "Gebärdenordner prüfen", [], None,
             "{library, alphabet?} → {pictures: count, problems: [{key, reason: unreadable, noWord or letterName}]}: pictures no text can show", always, check_library),
         cmd!(query "signtext.search", "Gebärden suchen", [], None,
@@ -64,16 +65,25 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdenbild ersetzen",
             [],
             None,
-            "{id?, start, end, library, key: from signtext.alternatives or signtext.search, alphabet?} → {id}",
+            "{id?, cell?: [r, c] of a table, start, end, library, key: from signtext.alternatives or signtext.search, alphabet?, add?: bool (put it beside the word's other pictures, at most 8)} → {id}",
             has_selection,
             replace_sign
+        ),
+        cmd!(
+            "signtext.removeSign",
+            "Gebärde entfernen",
+            [],
+            None,
+            "{id?, cell?, start, end, index (which of the word's pictures, counted from 0)} → {id}",
+            has_selection,
+            remove_sign
         ),
         cmd!(
             "signtext.hideSign",
             "Gebärde ausblenden",
             [],
             None,
-            "{id?, start, end, hidden?: bool (default true; false shows the same picture again), library?: local image folder to look up a word that had no picture, alphabet?} → {id}",
+            "{id?, cell?: [r, c] of a table, start, end, hidden?: bool (default true; false shows the same picture again), library?: local image folder to look up a word that had no picture, alphabet?} → {id}",
             has_selection,
             hide_sign
         ),
@@ -283,7 +293,7 @@ pub(super) fn refit_changed(doc: &mut Presentation, index: usize, before: &deckc
     }
 }
 
-fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) -> Result<Vec<Value>> {
+pub(super) fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) -> Result<Vec<Value>> {
     if let Some(value) = p.get("text") {
         let text =
             value.as_str().filter(|s| s.len() <= MAX_TEXT_BYTES).ok_or_else(|| bad(command, "Der Text darf höchstens 8192 UTF-8-Bytes umfassen."))?;
@@ -298,6 +308,10 @@ fn options(doc: &Presentation, p: &Value, sign: &mut SignText, command: &str) ->
     }
     if let Some(value) = p.get("framed") {
         sign.framed = value.as_bool().ok_or_else(|| bad(command, "framed must be a boolean"))?;
+    }
+    if let Some(value) = p.get("cornerRadius") {
+        sign.corner_radius =
+            value.as_f64().filter(|v| (0.0..=200.0).contains(v)).ok_or_else(|| bad(command, "Der Eckradius muss zwischen 0 und 200 pt liegen."))?;
     }
     if let Some(value) = p.get("pictureScale") {
         sign.picture_scale =
@@ -367,10 +381,18 @@ pub(crate) fn resize_frame(doc: &mut Presentation, sel: &crate::Selection, id: S
     frame.x += offset.x;
     frame.y += offset.y;
     if let Some(sh) = crate::shapes_mut(doc, sel).and_then(|shapes| deckcraft_model::find_shape_mut(shapes, id)) {
+        sh.geom = sign.outline(frame.w, frame.h);
         sh.sign_text = Some(sign);
         sh.xfrm = Some(frame);
     }
     Ok(())
+}
+
+/// Keep the corner radius just set on the outline of a sign text for its next sizes.
+pub(crate) fn adopt_outline(shape: &mut Shape) {
+    if let (Some(sign), Some(x)) = (&mut shape.sign_text, shape.xfrm) {
+        sign.adopt_outline(&shape.geom, x.w, x.h);
+    }
 }
 
 fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
@@ -393,22 +415,62 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     x.w = bounds.width * sx;
     x.h = bounds.height * sy;
     shape.xfrm = Some(x);
-    shape.geom = Geom::preset(if sign.framed { "roundRect" } else { "rect" });
-    shape.line = Some(if sign.framed { Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0) } else { Line::none() });
+    shape.geom = sign.outline(x.w, x.h);
+    // A frame that is already there keeps its line.
+    if !sign.framed {
+        shape.line = Some(Line::none());
+    } else if !shape.sign_text.as_ref().is_some_and(|prior| prior.framed) {
+        shape.line = Some(Line::solid(ColorRef::scheme(SchemeSlot::Tx1), 1.0));
+    }
     shape.text = None;
     shape.text_box = false;
     shape.ph = None;
-    shape.fill = Some(Fill::None);
     shape.descr.clone_from(&sign.text);
     shape.sign_text = Some(sign);
 }
 
-/// Write `sign` back to shape `id` on the current slide and refit its box.
-pub(super) fn store(doc: &mut Presentation, sel: &crate::Selection, id: ShapeId, sign: SignText) -> Result<()> {
+/// The line width `frameWidth` asks for, which only a framed object has.
+fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
+    let Some(value) = p.get("frameWidth") else { return Ok(None) };
+    if !sign.framed {
+        return Err(bad(command, "Schalte zuerst den Rahmen ein."));
+    }
+    let width = value.as_f64().filter(|v| (0.5..=20.0).contains(v));
+    width.map(Some).ok_or_else(|| bad(command, "Die Linienstärke muss zwischen 0,5 und 20 pt liegen."))
+}
+
+fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
+    if let (Some(line), Some(width)) = (&mut shape.line, width) {
+        line.width = Some(width);
+    }
+}
+
+/// Where sign text lives: the object itself, or one cell of a table.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SignAt {
+    pub shape: ShapeId,
+    pub cell: Option<(usize, usize)>,
+}
+
+/// Put `sign` into cell (`r`, `c`) of `shape`. The row grows with it when it is drawn.
+fn put_in_cell(shape: &mut Shape, (r, c): (usize, usize), sign: SignText) -> Result<()> {
+    let ShapeKind::Table(table) = &mut shape.kind else { return Err(bad(SET, "Das Objekt ist keine Tabelle.")) };
+    let slot = table.cell_mut(r, c).and_then(|cell| cell.sign_text.as_mut()).ok_or_else(|| bad(SET, NO_SIGN_CELL))?;
+    **slot = sign;
+    Ok(())
+}
+
+/// Write `sign` back to where it lives on the current slide and refit the box of an object.
+pub(super) fn store(doc: &mut Presentation, sel: &crate::Selection, at: SignAt, sign: SignText) -> Result<()> {
+    let id = at.shape;
     let gone = || bad(SET, "Das Objekt ist nicht mehr auf der Folie.");
     let mut shape = super::current_shapes(doc, sel).and_then(|list| deckcraft_model::find_shape(list, id)).cloned().ok_or_else(gone)?;
-    let ctx = super::text::ctx_for(doc, sel).ok_or_else(|| bad(SET, "Kein Folienlayout vorhanden."))?;
-    place(&ctx, &mut shape, sign, false);
+    if let Some(cell) = at.cell {
+        put_in_cell(&mut shape, cell, sign)?;
+    } else {
+        let ctx = super::text::ctx_for(doc, sel).ok_or_else(|| bad(SET, "Kein Folienlayout vorhanden."))?;
+        place(&ctx, &mut shape, sign, false);
+    }
     *crate::shapes_mut(doc, sel).and_then(|tree| deckcraft_model::find_shape_mut(tree, id)).ok_or_else(gone)? = shape;
     Ok(())
 }
@@ -427,32 +489,60 @@ fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
     }
 }
 
+/// The sign text a command names by `id` and `cell`, or that is selected or being typed in.
+fn located(s: &Session, p: &Value, command: &str) -> Result<SignAt> {
+    let shape = selected(s, p, command)?;
+    let st = s.doc()?;
+    if !st.shape(shape).is_some_and(|sh| matches!(sh.kind, ShapeKind::Table(_))) {
+        return Ok(SignAt { shape, cell: None });
+    }
+    let typing = st.selection.text.as_ref().filter(|t| t.shape == shape).and_then(|t| t.cell);
+    let picked = st.selection.cells.filter(|(id, ..)| *id == shape).map(|(_, first, _)| first);
+    let cell = super::table::cell_param(p, "cell", command)?.or(typing).or(picked);
+    cell.map(|cell| SignAt { shape, cell: Some(cell) }).ok_or_else(|| bad(command, "Gib das Tabellenfeld als `cell` an."))
+}
+
+/// The unlocked object at `at` and its sign text.
+fn load(s: &Session, at: SignAt, command: &str) -> Result<(Shape, SignText)> {
+    let shape = s.doc()?.shape(at.shape).filter(|sh| !sh.locked).ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let missing = if at.cell.is_some() { NO_SIGN_CELL } else { "Wähle ein Gebärdenobjekt aus." };
+    let sign = shape.sign_at(at.cell).ok_or_else(|| bad(command, missing))?;
+    Ok((shape.clone(), sign.clone()))
+}
+
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
-    if st.selection.target != Target::Slides || p.get("text").is_none() {
-        return Err(bad(CREATE, "Gebärdentext benötigt eine Folie mit Text."));
+    if st.selection.target != Target::Slides {
+        return Err(bad(CREATE, "Gebärdentext ist auf Folien verfügbar."));
     }
-    let mut sign = SignText {
-        text: String::new(),
-        annotations: Vec::new(),
-        styles: Vec::new(),
-        width: 360.0,
-        framed: false,
-        picture_scale: 1.0,
-        word_spacing: 1.0,
-        line_spacing: 1.0,
-        picture_gap: SignText::default_picture_gap(),
-        min_height: 0.0,
-    };
+    let mut sign = SignText::empty(360.0);
     let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
+    let frame_width = frame_width(p, &sign, CREATE)?;
+    let empty = sign.text.is_empty();
+    // Room for the first picture row, in the middle of the slide like a new text box.
+    let page = st.doc.slide_size;
+    let (left, top) = if empty { ((page.width - sign.width) / 2.0, page.height / 3.0) } else { (60.0, 60.0) };
     let mut shape = Shape {
         name: "Gebärdentext".into(),
-        xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(60.0), super::f64_param(p, "y").unwrap_or(60.0), 0.0, 0.0)),
+        fill: Some(Fill::None),
+        xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(left), super::f64_param(p, "y").unwrap_or(top), 0.0, 0.0)),
         ..Default::default()
     };
     layout_shape(s, &mut shape, sign, CREATE, true)?;
+    set_frame_width(&mut shape, frame_width);
     let id = super::insert::add_shape(s, CREATE, shape, true)?;
+    if empty {
+        start_typing(s, id)?;
+    }
     Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+/// Put the caret into the empty sign text `id`.
+fn start_typing(s: &mut Session, id: ShapeId) -> Result<()> {
+    s.select(|_, sel| {
+        sel.shapes = vec![id];
+        sel.text = Some(crate::TextSel { shape: id, ..Default::default() });
+    })
 }
 
 fn convert(s: &mut Session, p: &Value) -> Result<Value> {
@@ -466,7 +556,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     if shape.ph.is_some() {
         super::edit::detach_on_slide(&st.doc, &st.selection, std::slice::from_mut(&mut shape));
     }
-    let body = shape.text.as_ref().filter(|body| !body.is_empty()).ok_or_else(|| bad(CONVERT, "Wähle ein Objekt mit Text aus."))?;
+    let body = shape.text.as_ref().ok_or_else(|| bad(CONVERT, "Wähle ein Textfeld aus."))?;
+    let empty = body.is_empty();
     let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(CONVERT, "Kein Folienlayout vorhanden."))?;
     let mut text = String::new();
     let mut styles = Vec::new();
@@ -475,6 +566,17 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             text.push('\n');
         }
         let align = resolve::para(&ctx, &shape, para).align;
+        let style = |start: usize, end: usize, props: &deckcraft_model::text::RunProps| {
+            let mut props = resolve::run(&ctx, &shape, para, props);
+            props.font = Some(resolve::font_family(&ctx, &props));
+            props.size = props.size.or(Some(18.0));
+            SignStyle { start, end, props, align }
+        };
+        if empty {
+            // Remember the look for what is typed next.
+            styles.push(style(0, 0, &para.end_props));
+            break;
+        }
         for r in &para.runs {
             let start = text.len();
             if matches!(r.kind, deckcraft_model::text::RunKind::Break) {
@@ -483,27 +585,13 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                 text.push_str(&r.text);
             }
             if start < text.len() {
-                let mut props = resolve::run(&ctx, &shape, para, &r.props);
-                props.font = Some(resolve::font_family(&ctx, &props));
-                props.size = props.size.or(Some(18.0));
-                styles.push(SignStyle { start, end: text.len(), props, align });
+                styles.push(style(start, text.len(), &r.props));
             }
         }
     }
     let x = xfrm_of(&st.doc, &st.selection, &shape);
     shape.xfrm = Some(x);
-    let mut sign = SignText {
-        text,
-        annotations: Vec::new(),
-        styles,
-        width: x.w.clamp(60.0, 4000.0),
-        framed: false,
-        picture_scale: 1.0,
-        word_spacing: 1.0,
-        line_spacing: 1.0,
-        picture_gap: SignText::default_picture_gap(),
-        min_height: 0.0,
-    };
+    let mut sign = SignText { text, styles, ..SignText::empty(x.w.clamp(60.0, 4000.0)) };
     let alphabet = alphabet(p, CONVERT)?;
     let mut unresolved = options(&st.doc, p, &mut sign, CONVERT)?;
     if let Some(library) = p.get("library") {
@@ -515,6 +603,9 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
+    if empty {
+        start_typing(s, id)?;
+    }
     Ok(json!({"id": id, "unresolved": unresolved}))
 }
 
@@ -523,8 +614,8 @@ fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
         let target = crate::shapes_mut(doc, sel)
             .and_then(|tree| deckcraft_model::find_shape_mut(tree, shape.id))
             .ok_or_else(|| bad(command, "Das Objekt ist nicht mehr auf der Folie."))?;
-        let same_text = target.sign_text.as_ref().zip(shape.sign_text.as_ref()).is_some_and(|(a, b)| a.text == b.text);
-        if !same_text && sel.text.as_ref().is_some_and(|t| t.shape == shape.id) {
+        let same_text = |cell| target.sign_at(cell).zip(shape.sign_at(cell)).is_some_and(|(a, b)| a.text == b.text);
+        if sel.text.as_ref().is_some_and(|t| t.shape == shape.id && !same_text(t.cell)) {
             sel.text = None;
         }
         *target = shape;
@@ -533,18 +624,83 @@ fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
 }
 
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = selected(s, p, SET)?;
+    if p.get("cell").is_none() && ["text", "annotations", "dictionary", "images", "assign"].iter().all(|key| p.get(key).is_none()) {
+        let id = selected(s, p, SET)?;
+        if s.doc()?.shape(id).is_some_and(|sh| matches!(sh.kind, ShapeKind::Table(_))) {
+            return set_table(s, id, p);
+        }
+    }
+    let at = located(s, p, SET)?;
+    let id = at.shape;
+    if at.cell.is_some() {
+        refuse_frame(p)?;
+    }
+    let (mut shape, mut sign) = load(s, at, SET)?;
     let st = s.doc()?;
-    let mut shape = st.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(SET, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
-    let mut sign = shape.sign_text.clone().ok_or_else(|| bad(SET, "Wähle ein Gebärdenobjekt aus."))?;
     let alphabet = alphabet(p, SET)?;
     let mut unresolved = options(&st.doc, p, &mut sign, SET)?;
+    let frame_width = frame_width(p, &sign, SET)?;
     if let Some(path) = super::str_param(p, "library") {
         unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, true))?;
     }
-    layout_shape(s, &mut shape, sign, SET, p.get("width").is_some())?;
+    if let Some(cell) = at.cell {
+        put_in_cell(&mut shape, cell, sign)?;
+    } else {
+        layout_shape(s, &mut shape, sign, SET, p.get("width").is_some())?;
+        set_frame_width(&mut shape, frame_width);
+    }
     replace(s, shape, SET)?;
     Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+/// The table gives its cells their width and lines.
+fn refuse_frame(p: &Value) -> Result<()> {
+    match ["width", "framed", "cornerRadius", "frameWidth"].iter().find(|key| p.get(key).is_some()) {
+        Some(key) => Err(bad(SET, format!("`{key}` gilt nicht für ein Tabellenfeld. Breite und Linien gehören zur Tabelle."))),
+        None => Ok(()),
+    }
+}
+
+/// Apply spacing and picture options, and a library lookup, to every sign text cell of table `id`.
+fn set_table(s: &mut Session, id: ShapeId, p: &Value) -> Result<Value> {
+    refuse_frame(p)?;
+    let unresolved = change_cells(s, id, SET, |doc, sign| {
+        options(doc, p, sign, SET)?;
+        match super::str_param(p, "library") {
+            Some(path) => super::sign_library::attach(doc, sign, path, alphabet(p, SET)?, true),
+            None => Ok(Vec::new()),
+        }
+    })?;
+    Ok(json!({"id": id, "unresolved": unresolved}))
+}
+
+/// Run `change` on every sign text cell of table `id`; what it returns, each with its `cell`.
+fn change_cells(
+    s: &mut Session,
+    id: ShapeId,
+    command: &str,
+    change: impl Fn(&mut Presentation, &mut SignText) -> Result<Vec<Value>>,
+) -> Result<Vec<Value>> {
+    let shape = s.doc()?.shape(id).filter(|sh| !sh.locked).ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let ShapeKind::Table(table) = &shape.kind else { return Err(bad(command, "Das Objekt ist keine Tabelle.")) };
+    let cells: Vec<_> = table.sign_cells().map(|(cell, sign)| (cell, sign.clone())).collect();
+    if cells.is_empty() {
+        return Err(bad(command, "Diese Tabelle enthält keinen Gebärdentext."));
+    }
+    s.edit(|doc, sel| {
+        let mut out = Vec::new();
+        for (cell, before) in cells {
+            let mut sign = before.clone();
+            for mut value in change(doc, &mut sign)? {
+                value["cell"] = json!([cell.0, cell.1]);
+                out.push(value);
+            }
+            if sign != before {
+                store(doc, sel, SignAt { shape: id, cell: Some(cell) }, sign)?;
+            }
+        }
+        Ok(out)
+    })
 }
 
 fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
@@ -556,13 +712,17 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
     let id = selected(s, p, REFRESH)?;
     let path = super::str_param(p, "library").ok_or_else(|| bad(REFRESH, "Wähle einen Gebärdenordner aus."))?;
     let alphabet = alphabet(p, REFRESH)?;
-    let shape = s.doc()?.shape(id).filter(|sh| !sh.locked).ok_or_else(|| bad(REFRESH, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
-    let mut sign = shape.sign_text.clone().ok_or_else(|| bad(REFRESH, "Wähle ein Gebärdenobjekt aus."))?;
+    if s.doc()?.shape(id).is_some_and(|sh| matches!(sh.kind, ShapeKind::Table(_))) {
+        let unresolved = change_cells(s, id, REFRESH, |doc, sign| super::sign_library::attach(doc, sign, path, alphabet, true))?;
+        return Ok(json!({"id": id, "unresolved": unresolved}));
+    }
+    let at = SignAt { shape: id, cell: None };
+    let (_, mut sign) = load(s, at, REFRESH)?;
     let before = sign.annotations.len();
     let unresolved = s.edit(|doc, sel| {
         let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
         if sign.annotations.len() != before {
-            store(doc, sel, id, sign)?;
+            store(doc, sel, at, sign)?;
         }
         Ok(unresolved)
     })?;
@@ -570,13 +730,8 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = selected(s, p, HIDE)?;
-    let mut sign = s
-        .doc()?
-        .shape(id)
-        .filter(|sh| !sh.locked)
-        .and_then(|sh| sh.sign_text.clone())
-        .ok_or_else(|| bad(HIDE, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
+    let at = located(s, p, HIDE)?;
+    let (_, mut sign) = load(s, at, HIDE)?;
     let (range, _) = word_target(&sign, p, HIDE)?;
     let alphabet = alphabet(p, HIDE)?;
     let hidden = super::bool_or(p, "hidden", true);
@@ -593,9 +748,12 @@ fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(path) = library {
             super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
         }
-        store(doc, sel, id, sign)
+        if !hidden {
+            show_only(&mut sign, &range);
+        }
+        store(doc, sel, at, sign)
     })?;
-    Ok(json!({"id": id}))
+    Ok(json!({"id": at.shape}))
 }
 
 fn to_text(s: &mut Session, p: &Value) -> Result<Value> {
@@ -625,8 +783,8 @@ fn to_text(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = selected(s, p, INSPECT)?;
-    let sign = s.doc()?.shape(id).and_then(|sh| sh.sign_text.as_ref()).ok_or_else(|| bad(INSPECT, "Wähle ein Gebärdenobjekt aus."))?;
+    let at = located(s, p, INSPECT)?;
+    let sign = s.doc()?.shape(at.shape).and_then(|sh| sh.sign_at(at.cell)).ok_or_else(|| bad(INSPECT, "Wähle ein Gebärdenobjekt aus."))?;
     Ok(json!(sign))
 }
 
@@ -646,31 +804,49 @@ fn word_target<'a>(sign: &'a SignText, p: &Value, command: &str) -> Result<(std:
 pub(super) fn format_native(s: &mut Session, ids: Vec<ShapeId>, change: impl Fn(&mut SignStyle)) -> Result<Vec<ShapeId>> {
     let mut ordinary = Vec::new();
     for id in ids {
-        let Some(mut shape) = s.doc()?.shape(id).filter(|shape| shape.sign_text.is_some()).cloned() else {
+        let st = s.doc()?;
+        let Some(mut shape) = st.shape(id).filter(|shape| shape.has_sign_content()).cloned() else {
             ordinary.push(id);
             continue;
         };
-        let Some(mut sign) = shape.sign_text.clone() else { continue };
-        let mut complete = Vec::new();
-        let mut cursor = 0;
-        for style in std::mem::take(&mut sign.styles) {
-            if style.start > cursor {
-                complete.push(default_style(cursor, style.start.min(sign.text.len())));
+        if let ShapeKind::Table(table) = &mut shape.kind {
+            // Its other cells are formatted like those of any table.
+            ordinary.push(id);
+            let range = super::table::selected_range(st.selection.cells, id, table);
+            for (r, row) in table.rows.iter_mut().enumerate() {
+                for (c, cell) in row.cells.iter_mut().enumerate() {
+                    if let Some(sign) = cell.sign_text.as_mut().filter(|_| super::table::in_range(range, r, c)) {
+                        restyle(sign, &change);
+                    }
+                }
             }
-            if style.start >= cursor && style.end <= sign.text.len() && style.start <= style.end {
-                cursor = style.end;
-                complete.push(style);
-            }
+        } else if let Some(mut sign) = shape.sign_text.clone() {
+            restyle(&mut sign, &change);
+            layout_shape(s, &mut shape, sign, SET, false)?;
         }
-        if cursor < sign.text.len() || complete.is_empty() {
-            complete.push(default_style(cursor, sign.text.len()));
-        }
-        complete.iter_mut().for_each(&change);
-        sign.styles = complete;
-        layout_shape(s, &mut shape, sign, SET, false)?;
         replace(s, shape, SET)?;
     }
     Ok(ordinary)
+}
+
+/// Run `change` on the look of all of `sign`, text without a style of its own included.
+pub(super) fn restyle(sign: &mut SignText, change: impl Fn(&mut SignStyle)) {
+    let mut complete = Vec::new();
+    let mut cursor = 0;
+    for style in std::mem::take(&mut sign.styles) {
+        if style.start > cursor {
+            complete.push(default_style(cursor, style.start.min(sign.text.len())));
+        }
+        if style.start >= cursor && style.end <= sign.text.len() && style.start <= style.end {
+            cursor = style.end;
+            complete.push(style);
+        }
+    }
+    if cursor < sign.text.len() || complete.is_empty() {
+        complete.push(default_style(cursor, sign.text.len()));
+    }
+    complete.iter_mut().for_each(change);
+    sign.styles = complete;
 }
 
 fn default_style(start: usize, end: usize) -> SignStyle {
@@ -679,8 +855,8 @@ fn default_style(start: usize, end: usize) -> SignStyle {
 
 fn alternatives(s: &mut Session, p: &Value) -> Result<Value> {
     let command = "signtext.alternatives";
-    let id = selected(s, p, command)?;
-    let sign = s.doc()?.shape(id).and_then(|sh| sh.sign_text.as_ref()).ok_or_else(|| bad(command, "Wähle ein Gebärdenobjekt aus."))?;
+    let at = located(s, p, command)?;
+    let sign = s.doc()?.shape(at.shape).and_then(|sh| sh.sign_at(at.cell)).ok_or_else(|| bad(command, "Wähle ein Gebärdenobjekt aus."))?;
     let (range, current) = word_target(sign, p, command)?;
     let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
     let term = sign.text.get(range).ok_or_else(|| bad(command, "Ungültiger Wortbereich."))?;
@@ -703,20 +879,54 @@ fn check_library(_: &mut Session, p: &Value) -> Result<Value> {
 
 fn replace_sign(s: &mut Session, p: &Value) -> Result<Value> {
     let command = "signtext.replaceSign";
-    let id = selected(s, p, command)?;
-    let mut shape = s.doc()?.shape(id).filter(|sh| !sh.locked).cloned().ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
-    let mut sign = shape.sign_text.clone().ok_or_else(|| bad(command, "Wähle ein Gebärdenobjekt aus."))?;
+    let at = located(s, p, command)?;
+    let (_, mut sign) = load(s, at, command)?;
     let (range, _) = word_target(&sign, p, command)?;
     let root = super::str_param(p, "library").ok_or_else(|| bad(command, "Wähle einen Gebärdenordner aus."))?;
     let key = super::str_param(p, "key").ok_or_else(|| bad(command, "Wähle ein Gebärdenbild aus."))?;
     let alphabet = alphabet(p, command)?;
-    let picture = s.edit(|doc, _| super::sign_library::replace_picture(doc, std::path::Path::new(root), key, alphabet))?;
-    sign.annotations.retain(|a| a.end <= range.start || a.start >= range.end);
-    sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures: vec![picture], ambiguous: false, hidden: false });
-    sign.annotations.sort_by_key(|a| a.start);
-    layout_shape(s, &mut shape, sign, command, false)?;
-    replace(s, shape, command)?;
-    Ok(json!({"id": id}))
+    let mut pictures = Vec::new();
+    if super::bool_or(p, "add", false) {
+        pictures = sign.annotations.iter().find(|a| a.start == range.start && a.end == range.end).map(|a| a.pictures.clone()).unwrap_or_default();
+        if pictures.len() >= MAX_PICTURES_PER_ANNOTATION {
+            return Err(bad(command, "Ein Wort kann höchstens acht Gebärden haben."));
+        }
+    }
+    s.edit(|doc, sel| {
+        pictures.push(super::sign_library::replace_picture(doc, std::path::Path::new(root), key, alphabet)?);
+        sign.annotations.retain(|a| a.end <= range.start || a.start >= range.end);
+        sign.annotations.push(SignAnnotation { start: range.start, end: range.end, pictures, ambiguous: false, hidden: false });
+        sign.annotations.sort_by_key(|a| a.start);
+        show_only(&mut sign, &range);
+        store(doc, sel, at, sign)
+    })?;
+    Ok(json!({"id": at.shape}))
+}
+
+/// A card has room for one sign: the one just chosen at `range` takes the place of the others.
+fn show_only(sign: &mut SignText, range: &std::ops::Range<usize>) {
+    if sign.arrangement == deckcraft_model::SignArrangement::Card {
+        for annotation in &mut sign.annotations {
+            annotation.hidden = annotation.start != range.start;
+        }
+    }
+}
+
+/// Take one of several pictures off a word. The only one can be hidden instead ([`hide_sign`]).
+fn remove_sign(s: &mut Session, p: &Value) -> Result<Value> {
+    let command = "signtext.removeSign";
+    let at = located(s, p, command)?;
+    let (_, mut sign) = load(s, at, command)?;
+    let (range, _) = word_target(&sign, p, command)?;
+    let index = super::usize_param(p, "index").ok_or_else(|| bad(command, "missing `index`"))?;
+    let annotation = sign.annotations.iter_mut().find(|a| a.start == range.start && a.end == range.end);
+    let annotation = annotation.filter(|a| index < a.pictures.len()).ok_or_else(|| bad(command, "Dieses Wort hat keine solche Gebärde."))?;
+    if annotation.pictures.len() == 1 {
+        return Err(bad(command, "Die einzige Gebärde eines Wortes lässt sich nur ausblenden."));
+    }
+    annotation.pictures.remove(index);
+    s.edit(|doc, sel| store(doc, sel, at, sign))?;
+    Ok(json!({"id": at.shape}))
 }
 
 #[cfg(test)]
@@ -821,6 +1031,111 @@ mod tests {
     }
 
     #[test]
+    fn the_frame_keeps_its_corner_radius_at_every_size() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel Brot", "framed": true}))?;
+        let radius = |s: &Session| -> Result<f64> {
+            let st = s.doc()?;
+            let shape = st.shapes().iter().find(|sh| sh.sign_text.is_some()).ok_or_else(|| bad(SET, "no sign text"))?;
+            let (Geom::Preset { adj, .. }, Some(x)) = (&shape.geom, shape.xfrm) else { return Err(bad(SET, "no outline")) };
+            Ok(adj.first().copied().unwrap_or(16_667.0) / 100_000.0 * x.w.min(x.h))
+        };
+        let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let first = radius(&s)?;
+        s.execute("shape.resize", &json!({"h": 300}))?;
+        assert!(same(radius(&s)?, first));
+        s.execute(SET, &json!({"cornerRadius": 20, "text": "Apfel\nBrot"}))?;
+        assert!(same(radius(&s)?, 20.0));
+        // A radius set on the outline itself holds as well.
+        s.execute("shape.adjust", &json!({"value": 10_000}))?;
+        let adjusted = radius(&s)?;
+        s.execute("shape.resize", &json!({"h": 200}))?;
+        assert!(same(radius(&s)?, adjusted));
+        Ok(())
+    }
+
+    #[test]
+    fn pictures_and_text_stand_in_the_middle_of_the_frame() -> Result<()> {
+        let library = TestLibrary::new("middle", &[("Apfel.png", 200)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel", "x": 100, "y": 60, "width": 200}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        for height in [None, Some(300)] {
+            if let Some(h) = height {
+                s.execute("shape.resize", &json!({"h": h}))?;
+            }
+            let st = s.doc()?;
+            let x = st.shapes().iter().find(|sh| sh.sign_text.is_some()).and_then(|sh| sh.xfrm).ok_or_else(|| bad(SET, "no box"))?;
+            let mut doc = (*st.doc).clone();
+            // Only the sign text, so every painted pixel is its own.
+            if let Some(slide) = doc.slides.first_mut() {
+                std::sync::Arc::make_mut(slide).shapes.retain(|sh| sh.sign_text.is_some());
+            }
+            let image = deckcraft_render::render_slide(&doc, 0, &Default::default());
+            let scale = f64::from(image.height) / crate::page_size(st).height;
+            let painted: Vec<_> = image
+                .pixels
+                .chunks_exact(image.width as usize * 4)
+                .enumerate()
+                .filter(|(_, row)| row.chunks_exact(4).any(|p| p[0] < 128 || p[1] < 128))
+                .map(|(y, _)| y as f64 / scale)
+                .collect();
+            let (Some(top), Some(bottom)) = (painted.first(), painted.last()) else { return Err(bad(SET, "nothing painted")) };
+            let (above, below) = (top - x.y, x.y + x.h - bottom);
+            assert!((above - below).abs() < 3.0, "{above} above, {below} below");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_frame_line_keeps_its_width_and_reaches_powerpoint() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Apfel"}))?;
+        assert!(s.execute(SET, &json!({"frameWidth": 4})).is_err(), "there is no frame yet");
+        s.execute(SET, &json!({"framed": true, "frameWidth": 4}))?;
+        s.execute(SET, &json!({"text": "Apfel Brot"}))?;
+        s.execute("shape.resize", &json!({"h": 300}))?;
+        let split = crate::sign_export::split(&s.doc()?.doc)?.ok_or_else(|| bad(SET, "nothing split"))?;
+        let mut widths = Vec::new();
+        for slide in &split.slides {
+            deckcraft_model::walk(&slide.shapes, &mut |sh, _| widths.extend(sh.line.as_ref().and_then(|line| line.width)));
+        }
+        assert_eq!(widths, [4.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_text_box_becomes_sign_text_ready_for_typing() -> Result<()> {
+        let mut s = Session::with_new();
+        s.execute("insert.textBox", &json!({}))?;
+        s.execute("format.size", &json!({"size": 30}))?;
+        let converted = s.execute(CONVERT, &json!({}))?["id"].clone();
+        s.execute("text.insert", &json!({"text": "Apfel"}))?;
+        let sign = sign(&s)?;
+        assert_eq!(sign.text, "Apfel");
+        assert_eq!(sign.styles.first().and_then(|style| style.props.size), Some(30.0));
+        assert_eq!(json!(s.doc()?.selection.shapes), json!([converted]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_word_stands_centered_under_its_picture() -> Result<()> {
+        let library = TestLibrary::new("under", &[("Ei.png", 200)])?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Ei", "width": 200}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let sign = sign(&s)?;
+        let st = s.doc()?;
+        let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(SET, "no slide"))?;
+        let layout = deckcraft_render::sign_text::layout(&ctx, &sign);
+        let text = deckcraft_render::sign_text::text_layout(&sign, &layout);
+        let (Some((_, word)), Some(line)) = (layout.words.first(), text.lines.first()) else { return Err(bad(SET, "no word")) };
+        let (picture, letters) = ((word.x0 + word.x1) / 2.0, (line.extent.0 + line.extent.1) / 2.0);
+        assert!((picture - letters).abs() < 1.0, "picture at {picture}, letters at {letters}");
+        Ok(())
+    }
+
+    #[test]
     fn every_picture_is_found_by_the_word_in_its_file_name() -> Result<()> {
         let cases = [
             ("A\u{308}pfel.png", "Äpfel"),
@@ -848,6 +1163,41 @@ mod tests {
             let found: Vec<_> = sign(&s)?.annotations.iter().flat_map(|a| a.pictures.clone()).map(|p| p.sign_id).collect();
             assert_eq!(found, [file], "{text}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_umlaut_of_the_word_decides_between_two_pictures() -> Result<()> {
+        let pictures = ["schon", "schön", "Mus", "müssen", "Wunsch", "wünschen", "Baum"].map(|name| format!("{name}.png"));
+        let library = TestLibrary::new("umlauts", &pictures.iter().map(String::as_str).zip(1..).collect::<Vec<_>>())?;
+        let mut s = Session::with_new();
+        s.execute(CREATE, &json!({"text": "Schöne Bäume müsst wünsche Wünsche schon"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let expected = [
+            ("Schöne", "schön.png", false),
+            ("Bäume", "Baum.png", false),
+            ("müsst", "müssen.png", true),
+            ("wünsche", "wünschen.png", true),
+            ("Wünsche", "Wunsch.png", true),
+            ("schon", "schon.png", false),
+        ];
+        assert_eq!(shown(&s)?, expected.map(|(text, picture, _)| word(text, picture)));
+        assert_eq!(sign(&s)?.annotations.iter().map(|a| a.ambiguous).collect::<Vec<_>>(), expected.map(|(_, _, ambiguous)| ambiguous));
+        Ok(())
+    }
+
+    #[test]
+    fn a_filled_shape_keeps_its_fill_under_the_sign_text() -> Result<()> {
+        let library = TestLibrary::new("filled", &[("Hund.png", 1)])?;
+        let mut s = Session::with_new();
+        let made = s.execute("shape.insert", &json!({"preset": "rect", "rect": [60, 60, 400, 100], "text": "Hund"}))?;
+        let id = id_param(&made, "id", CONVERT)?.ok_or_else(|| bad(CONVERT, "no id"))?;
+        let fill = |s: &Session| -> Result<Option<Fill>> { Ok(s.doc()?.shape(id).ok_or_else(|| bad(CONVERT, "no shape"))?.fill.clone()) };
+        let before = fill(&s)?;
+        s.execute(CONVERT, &json!({"library": library.0}))?;
+        assert_eq!(fill(&s)?, before);
+        s.execute(SET, &json!({"text": "Hund Hund"}))?;
+        assert_eq!(fill(&s)?, before);
         Ok(())
     }
 
@@ -1121,7 +1471,6 @@ mod tests {
         assert!(loaded.media(media).is_some_and(|item| !item.data.is_empty()));
         let img = deckcraft_render::render_slide(&loaded, 0, &Default::default());
         assert!(img.pixels.chunks_exact(4).any(|p| p == color));
-        assert!(super::super::file::save_bytes(&loaded, "pptx").is_err());
         assert!(super::super::file::save_bytes(&loaded, "pdf")?.starts_with(b"%PDF-"));
         Ok(())
     }

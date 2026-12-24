@@ -16,10 +16,10 @@ macro_rules! walkers {
     ($($m:tt)?) => {
         use deckcraft_model::chart::Chart;
         use deckcraft_model::style::{Fill, Line, PictureFill};
-        use deckcraft_model::table::{Table, TableBorder, TablePartStyle, TableStyleDef};
+        use deckcraft_model::table::{CellPicture, Table, TableBorder, TablePartStyle, TableStyleDef};
         use deckcraft_model::text::{Hyperlink, ListStyle, ParaProps, RunProps, TextBody, Bullet};
         use deckcraft_model::theme::Theme;
-        use deckcraft_model::{Background, EmbeddedFont, Layout, Master, MediaId, Shape, ShapeKind, Slide};
+        use deckcraft_model::{Background, EmbeddedFont, Layout, Master, MediaId, Shape, ShapeKind, SignText, Slide};
 
         /// Deepest group nesting walked (the model's other walkers stop at 64 too).
         const MAX_DEPTH: usize = 64;
@@ -93,6 +93,17 @@ macro_rules! walkers {
             }
         }
 
+        fn sign_text(s: &$($m)? SignText, f: &mut F) {
+            for style in &$($m)? s.styles {
+                run(&$($m)? style.props, f);
+            }
+            for annotation in &$($m)? s.annotations {
+                for picture in &$($m)? annotation.pictures {
+                    f(&$($m)? picture.media);
+                }
+            }
+        }
+
         fn table(t: &$($m)? Table, f: &mut F) {
             opt_fill(&$($m)? t.background, f);
             for row in &$($m)? t.rows {
@@ -104,6 +115,12 @@ macro_rules! walkers {
                     }
                     opt_line(&$($m)? c.diag_down, f);
                     opt_line(&$($m)? c.diag_up, f);
+                    if let Some(sign) = &$($m)? c.sign_text {
+                        sign_text(sign, f);
+                    }
+                    if let Some(CellPicture { media: Some(id), .. }) = &$($m)? c.picture {
+                        f(id);
+                    }
                 }
             }
         }
@@ -182,15 +199,8 @@ macro_rules! walkers {
             }
             link(&$($m)? s.click, f);
             link(&$($m)? s.hover, f);
-            if let Some(sign_text) = &$($m)? s.sign_text {
-                for style in &$($m)? sign_text.styles {
-                    run(&$($m)? style.props, f);
-                }
-                for annotation in &$($m)? sign_text.annotations {
-                    for picture in &$($m)? annotation.pictures {
-                        f(&$($m)? picture.media);
-                    }
-                }
+            if let Some(sign) = &$($m)? s.sign_text {
+                sign_text(sign, f);
             }
             if let Some(d) = &$($m)? s.diagram {
                 for n in &$($m)? d.nodes {

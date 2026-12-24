@@ -150,11 +150,16 @@ pub(crate) fn forget_library_pick(app: &mut SlideApp) {
 }
 
 pub(crate) fn normalize_library_path(path: &str) -> Result<Option<String>, String> {
+    normalize_folder(path, "Gib den Pfad zu einem vorhandenen Gebärdenordner ein.")
+}
+
+/// The absolute path of an existing folder, `None` for an empty one, or `error` in the interface language.
+pub(crate) fn normalize_folder(path: &str, error: &str) -> Result<Option<String>, String> {
     let path = path.trim().trim_matches('"');
     if path.is_empty() {
         return Ok(None);
     }
-    let invalid = || crate::i18n::t_flat("Gib den Pfad zu einem vorhandenen Gebärdenordner ein.").to_string();
+    let invalid = || crate::i18n::t_flat(error).to_string();
     let path = std::path::absolute(path).map_err(|_| invalid())?;
     if !path.is_dir() {
         return Err(invalid());

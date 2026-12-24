@@ -15,6 +15,12 @@ pub(super) fn cell_on_slide(st: &DocState, id: ShapeId, row: usize, col: usize) 
     let ctx = ctx_for(&st.doc, &st.selection)?;
     let heights = crate::cmd::table_drawn_heights(&st.doc, &st.selection, tb);
     let rect = deckcraft_render::table_cell_rects(tb, &heights).into_iter().find(|(r, c, _)| *r == row && *c == col)?.2;
+    let x = xfrm_of(&st.doc, &st.selection, sh);
+    if let Some(sign) = &cell.sign_text {
+        let sign_layout = deckcraft_render::sign_text::cell_layout(&ctx, sign, rect.width(), rect.height());
+        let to_slide = x.affine() * deckcraft_geom::Affine::translate((rect.x0, rect.y0));
+        return Some(CellText { layout: deckcraft_render::sign_text::text_layout(sign, &sign_layout), to_slide });
+    }
     let mut body = deckcraft_render::table_cell_body(&ctx, tb, row, col, cell);
     if body.paragraphs.is_empty() {
         body.paragraphs.push(deckcraft_model::text::Paragraph::default());
@@ -26,7 +32,6 @@ pub(super) fn cell_on_slide(st: &DocState, id: ShapeId, row: usize, col: usize) 
         &body,
         &deckcraft_text::Opts { rect, fields: &deckcraft_text::NoFields, prompt_color: None, no_shrink: false },
     );
-    let x = xfrm_of(&st.doc, &st.selection, sh);
     let to_slide = deckcraft_render::text_transform(x.affine(), rect, layout.rotation);
     Some(CellText { layout, to_slide })
 }
@@ -341,11 +346,11 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let inherited = inherited_aligns_in(s, id, &selection);
     edit_shapes(s, &target, "text.set", |sh| {
-        if sh.sign_text.is_some() {
+        if sh.sign_at(cell).is_some() {
             return Err(bad("text.set", "use signtext.set to edit this object"));
         }
         let target = match (&mut sh.kind, cell) {
-            (ShapeKind::Table(t), Some((r, c))) => t.cell_mut(r, c).map(|x| &mut x.text),
+            (ShapeKind::Table(t), Some((r, c))) => Some(t).filter(|t| t.takes_text(r, c)).and_then(|t| t.cell_mut(r, c)).map(|x| &mut x.text),
             (ShapeKind::Table(_), None) => None,
             _ => Some(sh.text.get_or_insert_with(TextBody::default)),
         };

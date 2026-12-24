@@ -26,7 +26,9 @@ mod richclip;
 pub mod selection;
 pub mod shape;
 mod sign_body;
+mod sign_cover;
 mod sign_library;
+mod sign_table;
 pub(crate) mod sign_text;
 mod signs;
 pub mod slide;
@@ -195,6 +197,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(signs::specs());
         v.extend(icons::specs());
         v.extend(sign_text::specs());
+        v.extend(sign_table::specs());
+        v.extend(sign_cover::specs());
         v.extend(media::specs());
         v.extend(artistic::specs());
         v.extend(zoom::specs());

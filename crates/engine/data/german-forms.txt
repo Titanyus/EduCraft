@@ -5046,7 +5046,6 @@ artikulier artikulieren
 artischockenherzens artischockenherz
 arztest arzten
 arztpraxen arztpraxis
-as a
 asch aschen
 aschen asche
 aschene aschen
@@ -13409,7 +13408,6 @@ brüst brüsten
 brüstest brüsten
 brüte brüten
 brütest brüten
-bs b
 bub buben
 bubber bubbern
 bubbre bubbern
@@ -13899,7 +13897,6 @@ cretici creticus
 cricketligen cricketliga
 cricketspielern cricketspieler
 cruis cruisen
-cs c
 cts ct
 cumuli cumulus
 cunnilingi cunnilingus
@@ -15620,7 +15617,6 @@ drückst drücken
 drüsen drüse
 drüsenmägen drüsenmagen
 drüsensäfte drüsensaft
-ds d
 duale dual dualis
 dualismen dualismus
 dubiöse dubiös
@@ -22179,7 +22175,6 @@ erübrig erübrigen
 erübrigtem erübrigen
 erübrigter erübrigen
 erübrigtes erübrigen
-es e
 eskalier eskalieren
 eskamotier eskamotieren
 eskapismen eskapismus
@@ -24003,7 +23998,6 @@ frühstücksgerüche frühstücksgeruch
 frühstücksräume frühstücksraum
 frühstückst frühstücken
 frühzüge frühzug
-fs f
 fuchs fuchsen
 fuchses fuchs
 fuchsschwänz fuchsschwänzen
@@ -26975,7 +26969,6 @@ grünwässer grünwasser
 grünämter grünamt
 grützwürste grützwurst
 grüß grüßen
-gs g
 gspulcht spulgen
 gstaadre gstaader
 gstaadrem gstaader
@@ -32395,7 +32388,6 @@ houstonrer houstoner
 houstonres houstoner
 hrywen hrywnja
 hrywni hrywnja
-hs h
 hub heben
 hube hub
 huben heben hube
@@ -33194,7 +33186,6 @@ irrstem irr irre
 irrsten irr irre
 irrster irr irre
 irrstes irr irre
-is i
 isbi isba
 ischen ische
 ischia ischium
@@ -33301,7 +33292,6 @@ johannesse johannes
 johl johlen
 jokusse jokus
 jonglier jonglieren
-js j
 jubele jubeln
 jubelst jubeln
 jubilier jubilieren
@@ -34873,7 +34863,6 @@ krüppel krüppeln
 krüppele krüppeln
 krüppelst krüppeln
 krüppelwalmdächer krüppelwalmdach
-ks k
 ksabi kasbah
 kubanern kubaner
 kubbuzim kubbuz
@@ -36001,7 +35990,6 @@ lottrem lotter
 lottrer lotter
 lottres lotter
 lps lp
-ls l
 luchs luch luchsen
 luchse luchs luchsen
 luchsen luchs
@@ -37554,7 +37542,6 @@ mouillier mouillieren
 movier movieren
 mox moxen
 moxen moxa
-ms m
 muck mucken
 muckel muckeln
 mucks mucksen
@@ -39352,7 +39339,6 @@ nova novum
 novae nova
 novellier novellieren
 novilunien novilunium
-ns n
 nuancier nuancieren
 nubbel nubbeln
 nubbele nubbeln
@@ -39680,7 +39666,6 @@ ortsadverbien ortsadverb
 ortsnamens ortsname
 ortsordinarien ortsordinarius
 ortszentren ortszentrum
-os o
 oser os
 oses os
 oslore osloer
@@ -40933,7 +40918,6 @@ prüfungsängste prüfungsangst
 prügele prügeln
 prügelst prügeln
 prügle prügeln
-ps p
 psalmodier psalmodieren
 pseudanthien pseudanthium
 pseudoanglizismen pseudoanglizismus
@@ -41095,7 +41079,6 @@ pütts pütt
 pützen pütz pütze
 qindarka qindar
 qis qi
-qs q
 quabbele quabbeln
 quabbelst quabbeln
 quabble quabbeln
@@ -42240,7 +42223,6 @@ roubaisres roubaiser
 rouleaux rouleau
 routen route
 routern router
-rs r
 ruachel ruacheln
 ruasa rais
 rubble rubbeln
@@ -47101,7 +47083,6 @@ trümmerstädte trümmerstadt
 trümmert trümmern
 trümpfen trumpf
 trünken trunk
-ts t
 tschadern tschader
 tschalp tschalpen
 tschecher tschechern
@@ -49487,7 +49468,6 @@ ursach ursachen
 ursprungsmythen ursprungsmythos
 urteil urteilen
 urteilst urteilen
-us u
 usukapier usukapieren
 usurpier usurpieren
 utensilien utensil
@@ -55975,7 +55955,6 @@ votier votieren
 vozier vozieren
 vps vp
 vrieseen vriesea
-vs v
 vulgarisier vulgarisieren
 vulgarismen vulgarismus
 vulgärwörter vulgärwort
@@ -58336,7 +58315,6 @@ wranget wringen
 wrigg wriggen
 wriggel wriggeln
 wränge wringen
-ws w
 wucher wuchern
 wuchere wuchern
 wucherern wucherer
@@ -58558,8 +58536,6 @@ xantenrer xantener
 xantenres xantener
 xanthelasmata xanthelasma
 xanthelasmen xanthelasma
-xe x
-xen x
 xenien xenie xenion
 xenismen xenismus
 xenodochien xenodochium
@@ -58577,7 +58553,6 @@ xysti xystus
 yeomen yeoman
 youtub youtuben
 ypsilonern ypsiloner
-ys y
 zack zacken
 zacker zackern
 zaddikim zaddik
@@ -59414,7 +59389,6 @@ zottel zotteln
 zottele zotteln
 zottelst zotteln
 zoïlusse zoïlus
-zs z
 zuarbeit zuarbeiten
 zuarbeite zuarbeiten
 zuarbeitern zuarbeiter
@@ -62499,7 +62473,6 @@ zürichrem züricher
 zürichrer züricher
 zürichres züricher
 zürn zürnen
-ßs ß
 äbblichor äbblich
 äbere äber
 äberem äber
@@ -62577,7 +62550,6 @@ zürn zürnen
 ärztehäuser ärztehaus
 ärzten arzt
 ärztezentren ärztezentrum
-äs ä
 äsche asch
 äschen asch äsche
 äscher äschern
@@ -62679,7 +62651,7 @@ zürn zürnen
 örtere örtern
 örterst örtern
 örtert örtern
-ös ö ösen
+ös ösen
 öschgänge öschgang
 öse ösen
 ösfässer ösfass
@@ -63841,4 +63813,3 @@ zürn zürnen
 übtet üben
 übungsflüge übungsflug
 ülme ülmen
-üs ü

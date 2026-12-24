@@ -321,6 +321,14 @@ fn row_heights_with_def(rctx: &Ctx, style_def: Option<&TableStyleDef>, t: &Table
             }
             let c1 = ci.saturating_add(cell.grid_span.max(1) as usize).min(t.cols.len());
             let (Some(x0), Some(x1)) = (xs.get(ci), xs.get(c1)) else { continue };
+            if let Some(sign) = &cell.sign_text {
+                h = h.max(crate::sign_text::cell_layout(rctx, sign, x1 - x0, 0.0).height.min(20_000.0));
+                continue;
+            }
+            // A picture takes the room its row has.
+            if cell.picture.is_some() {
+                continue;
+            }
             let body = cell_body_with_def(rctx, style_def, t, ri, ci, cell);
             let tmp = Shape::table_cell(body.clone());
             let need = deckcraft_text::fit_height(rctx, &tmp, &body, Rect::new(*x0, 0.0, *x1, h.max(1.0)), fields);
@@ -351,6 +359,55 @@ pub fn cell_rects(t: &Table, heights: &[f64]) -> Vec<(usize, usize, Rect)> {
         }
     }
     out
+}
+
+/// The room for the picture of every cell that takes one, in table space: row, column and box.
+pub fn picture_boxes(rctx: &Ctx, t: &Table) -> Vec<(usize, usize, Rect)> {
+    if !t.rows.iter().flat_map(|row| &row.cells).any(|cell| cell.picture.is_some()) {
+        return Vec::new();
+    }
+    let place = |(r, c, rect): (usize, usize, Rect)| {
+        let cell = t.cell(r, c).filter(|cell| cell.picture.is_some())?;
+        if let Some(sign) = &cell.sign_text {
+            let room = crate::sign_text::cell_layout(rctx, sign, rect.width(), rect.height()).picture_box?;
+            return Some((r, c, room + rect.origin().to_vec2()));
+        }
+        let [left, right, top, bottom] = cell.margins.unwrap_or([7.2, 7.2, 7.2, 7.2]);
+        let (x, y) = (rect.x0 + left, rect.y0 + top);
+        Some((r, c, Rect::new(x, y, (rect.x1 - right).max(x), (rect.y1 - bottom).max(y))))
+    };
+    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
+}
+
+/// A picture of this shape whole in `room`: centred, or in the upper left corner of a card.
+fn picture_rect(aspect: f64, room: Rect, card: bool) -> Rect {
+    let (w, h) = (room.width(), room.height());
+    let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
+    let (pw, ph) = if w > h * aspect { (h * aspect, h) } else { (w, w / aspect) };
+    let (x, y) = if card { (room.x0, room.y0) } else { (room.x0 + (w - pw) / 2.0, room.y0 + (h - ph) / 2.0) };
+    Rect::new(x, y, x + pw, y + ph)
+}
+
+/// The sign text cells of `t` as drawn: row, column, the cell's box and the layout inside it.
+pub fn sign_layouts<'a>(rctx: &Ctx, t: &'a Table) -> Vec<((usize, usize), Rect, &'a deckcraft_model::SignText, crate::sign_text::Layout)> {
+    if t.sign_cells().next().is_none() {
+        return Vec::new();
+    }
+    let place = |(r, c, rect): (usize, usize, Rect)| {
+        let sign = t.cell(r, c)?.sign_text.as_deref()?;
+        Some(((r, c), rect, sign, crate::sign_text::cell_layout(rctx, sign, rect.width(), rect.height())))
+    };
+    cell_rects(t, &row_heights(rctx, t, &deckcraft_text::NoFields)).into_iter().filter_map(place).collect()
+}
+
+/// The pictures of the cells of `t` as drawn, in table space.
+pub fn cell_pictures(rctx: &Ctx, t: &Table) -> Vec<(deckcraft_model::MediaId, Rect)> {
+    let place = |(r, c, room): (usize, usize, Rect)| {
+        let cell = t.cell(r, c)?;
+        let picture = cell.picture.as_ref()?;
+        Some((picture.media?, picture_rect(picture.aspect, room, cell.is_card()))).filter(|(_, at)| at.area() > 0.0)
+    };
+    picture_boxes(rctx, t).into_iter().filter_map(place).collect()
 }
 
 /// Can a cell's text be left undrawn because it lands wholly outside the `target` (pixels)? Only
@@ -466,7 +523,7 @@ pub fn draw(
     // Text.
     for (r, c, rect) in &rects {
         let Some(cell) = t.cell(*r, *c) else { continue };
-        if (cell.text.is_empty() && !editing) || text_off_target(cell, *rect, m, (ctx.width(), ctx.height())) {
+        if cell.is_special() || (cell.text.is_empty() && !editing) || text_off_target(cell, *rect, m, (ctx.width(), ctx.height())) {
             continue;
         }
         let body = cell_body_with_def(rctx, style_def, t, *r, *c, cell);

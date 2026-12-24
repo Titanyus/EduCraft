@@ -271,6 +271,11 @@ impl Library {
         out
     }
 
+    /// [`Self::dictionary`] as the word lookup takes it.
+    fn numbered(&self) -> serde_json::Map<String, Value> {
+        self.dictionary().into_iter().map(|(key, ids)| (key, ids.iter().map(usize::to_string).collect())).collect()
+    }
+
     fn relative(&self, path: &Path) -> String {
         path.strip_prefix(&self.root).unwrap_or(path).to_string_lossy().replace('\\', "/")
     }
@@ -428,11 +433,41 @@ fn first_picture(doc: &mut Presentation, library: &Library, found: &[usize], tot
     None
 }
 
+/// The picture for the longest word or phrase of `text` that the folder knows, as
+/// [`SignText::card_sign`] chooses among signs.
+pub(super) struct PictureFinder {
+    library: Library,
+    dictionary: serde_json::Map<String, Value>,
+    total: u64,
+}
+
+impl PictureFinder {
+    pub(super) fn open(root: &Path) -> Result<Self> {
+        let library = Library::open(root, Alphabet::default())?;
+        let dictionary = library.numbered();
+        Ok(Self { library, dictionary, total: 0 })
+    }
+
+    pub(super) fn find(&mut self, doc: &mut Presentation, text: &str) -> Result<Option<SignPicture>> {
+        let mut spans = signs::spans(text, &self.dictionary)?;
+        spans.retain(|span| !span.candidates.is_empty());
+        spans.sort_by_key(|span| std::cmp::Reverse((span.end - span.start, span.start)));
+        for span in spans {
+            let mut found: Vec<usize> = span.candidates.iter().filter_map(|id| id.parse().ok()).collect();
+            found.sort_unstable();
+            if let Some((picture, _)) = first_picture(doc, &self.library, &found, &mut self.total) {
+                return Ok(Some(picture));
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// Add pictures to the words of `sign` that have none. Of several signs the first is taken and
 /// the word marked ambiguous; copies of one picture in several folders are one sign.
 pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, alphabet: Alphabet, allow_empty: bool) -> Result<Vec<Value>> {
     let library = Library::open(Path::new(root), alphabet)?;
-    let dictionary = library.dictionary().into_iter().map(|(key, ids)| (key, ids.iter().map(usize::to_string).collect())).collect();
+    let dictionary = library.numbered();
     let mut cached = HashMap::<Vec<usize>, Option<(SignPicture, bool)>>::new();
     let mut total = 0;
     let mut unresolved = Vec::new();
@@ -440,8 +475,9 @@ pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, al
         if sign.annotations.iter().any(|a| a.start < span.end && a.end > span.start) {
             continue;
         }
-        let mut found: Vec<usize> = span.candidates.iter().filter_map(|id| id.parse().ok()).collect();
-        found.sort_unstable();
+        let mut ranked: Vec<(bool, usize)> = span.candidates.iter().filter_map(|id| Some((!span.preferred.contains(id), id.parse().ok()?))).collect();
+        ranked.sort_unstable();
+        let found: Vec<usize> = ranked.into_iter().map(|(_, index)| index).collect();
         if !cached.contains_key(&found) {
             let picture = first_picture(doc, &library, &found, &mut total);
             cached.insert(found.clone(), picture);

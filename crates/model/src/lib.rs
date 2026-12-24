@@ -31,7 +31,7 @@ pub use anim::{AnimClass, AnimStart, Animation, Transition};
 pub use bidi::{first_strong_is_rtl, is_rtl_script};
 pub use chart::Chart;
 pub use style::{ColorBase, ColorRef, Effects, Fill, Line, ShapeStyle};
-pub use table::{Cell, Table};
+pub use table::{Cell, CellPicture, Table};
 pub use text::{Paragraph, Run, RunProps, TextBody};
 pub use theme::Theme;
 
@@ -398,9 +398,83 @@ pub struct SignText {
     /// Manual frame height in points. Zero lets the text determine the height.
     #[serde(default)]
     pub min_height: f64,
+    /// Corner radius of the frame in points, whatever the size of the frame.
+    #[serde(default = "SignText::default_corner_radius")]
+    pub corner_radius: f64,
+    /// Where the sign pictures stand. Only table cells use anything but the default.
+    #[serde(default, skip_serializing_if = "SignArrangement::is_above")]
+    pub arrangement: SignArrangement,
+}
+
+/// Where the pictures of sign text stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignArrangement {
+    /// Over their words.
+    #[default]
+    Above,
+    /// In a row after the text, as behind a heading.
+    Behind,
+    /// One sign at the top right and the text at the bottom, beside the cell's own picture.
+    Card,
+}
+
+impl SignArrangement {
+    fn is_above(&self) -> bool {
+        *self == Self::Above
+    }
 }
 
 impl SignText {
+    /// The sign a card shows: that of the longest word or phrase, of equals the last. In
+    /// "rote Paprika" and "170g Mehl" that is the thing itself.
+    pub fn card_sign(&self) -> Option<&SignAnnotation> {
+        self.annotations.iter().filter(|a| !a.hidden && !a.pictures.is_empty()).max_by_key(|a| a.end.saturating_sub(a.start))
+    }
+
+    /// Sign text without words and with the default look.
+    pub fn empty(width: f64) -> Self {
+        SignText {
+            text: String::new(),
+            annotations: Vec::new(),
+            styles: Vec::new(),
+            width,
+            framed: false,
+            picture_scale: 1.0,
+            word_spacing: 1.0,
+            line_spacing: 1.0,
+            picture_gap: Self::default_picture_gap(),
+            min_height: 0.0,
+            corner_radius: Self::default_corner_radius(),
+            arrangement: SignArrangement::Above,
+        }
+    }
+
+    pub fn default_corner_radius() -> f64 {
+        12.0
+    }
+
+    /// The outline of the object at `w` × `h`. A preset's radius is relative to the shorter side,
+    /// so it has to be set again for every size.
+    pub fn outline(&self, w: f64, h: f64) -> Geom {
+        if !self.framed {
+            return Geom::preset("rect");
+        }
+        let side = w.min(h);
+        let adj = if side > 0.0 && self.corner_radius.is_finite() { (self.corner_radius / side * 100_000.0).clamp(0.0, 50_000.0) } else { 0.0 };
+        Geom::Preset { name: "roundRect".into(), adj: vec![adj] }
+    }
+
+    /// Take over a radius set on the outline itself, by its handle or `shape.adjust`.
+    pub fn adopt_outline(&mut self, geom: &Geom, w: f64, h: f64) {
+        if let Geom::Preset { name, adj } = geom
+            && name == "roundRect"
+            && let Some(adj) = adj.first()
+        {
+            self.corner_radius = w.min(h).max(0.0) * adj.clamp(0.0, 50_000.0) / 100_000.0;
+        }
+    }
+
     pub fn default_picture_gap() -> f64 {
         0.25
     }
@@ -525,6 +599,19 @@ impl Shape {
     /// the master's other-text style as PowerPoint's does.
     pub fn table_cell(body: text::TextBody) -> Shape {
         Shape { text: Some(body), kind: ShapeKind::Table(Table::default()), ..Default::default() }
+    }
+    /// The shape's own sign text, or the one in table cell `cell`.
+    pub fn sign_at(&self, cell: Option<(usize, usize)>) -> Option<&SignText> {
+        match (cell, &self.kind) {
+            (None, _) => self.sign_text.as_ref(),
+            (Some((r, c)), ShapeKind::Table(t)) => t.cell(r, c)?.sign_text.as_deref(),
+            _ => None,
+        }
+    }
+    /// Whether the shape is sign text or a table with sign text or picture cells, none of which
+    /// PowerPoint knows.
+    pub fn has_sign_content(&self) -> bool {
+        self.sign_text.is_some() || matches!(&self.kind, ShapeKind::Table(t) if t.has_special_cells())
     }
     pub fn is_placeholder(&self) -> bool {
         self.ph.is_some()

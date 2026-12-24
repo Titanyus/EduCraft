@@ -24,6 +24,7 @@ pub mod links;
 pub mod media_refs;
 pub mod recovery;
 pub mod sample;
+pub mod sign_export;
 pub mod sounds;
 pub mod spell;
 pub mod templates;

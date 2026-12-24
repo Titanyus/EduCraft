@@ -90,6 +90,8 @@ pub struct UiState {
     pub language: String,
     /// Local sign image library used by Convert to Sign Text.
     pub sign_library: Option<String>,
+    /// Local folder of pictures named after what they show, for the fields of a recipe cover.
+    pub picture_library: Option<String>,
     /// Pictures for the initials of names in sign text: `pms` or `fingeralphabet`.
     pub sign_alphabet: String,
     /// Local WCAP packages and personal image files in the icon library.
@@ -129,6 +131,7 @@ impl Default for UiState {
             qat: qat::defaults(),
             language: crate::i18n::AUTO.into(),
             sign_library: None,
+            picture_library: None,
             sign_alphabet: "pms".into(),
             icon_library_sources: Vec::new(),
             icon_library_folder: None,

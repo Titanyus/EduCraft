@@ -39,6 +39,7 @@ mod replace_fonts;
 mod reuse_slides;
 pub(crate) mod save_failure;
 mod sign_library_check;
+pub(crate) mod sign_split;
 mod sign_text;
 mod size_position;
 mod slide_size;
@@ -100,6 +101,10 @@ pub(crate) struct DialogState {
     pub closing: Option<closing::Closing>,
     /// A native save failure awaiting an explicit retry or dismissal.
     pub save_failures: std::collections::BTreeMap<u64, String>,
+    /// The question before sign text is split up for PowerPoint.
+    pub sign_split: Option<sign_split::Question>,
+    /// Documents whose own file may be PowerPoint although that splits their sign text: Save asks once.
+    pub sign_split_accepted: std::collections::HashSet<u64>,
     /// Settings restored when Preferences closes with Cancel.
     pub preferences_opening: Option<preferences::PrefDraft>,
     /// The agent settings restored when Preferences closes with Cancel.
@@ -304,6 +309,7 @@ fn settle(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, spelled: &mu
     accessibility::pump(app, ctx, host);
     sign_library_check::pump(app, ctx, host);
     find::pump(app, ctx, host);
+    sign_split::pump(app, ctx, host);
     closing::pump(app, ctx, host);
     save_failure::pump(app, ctx, host);
     about::pump(app, ctx, host);

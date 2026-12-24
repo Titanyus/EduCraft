@@ -225,12 +225,11 @@ fn click(harness: &mut Harness<'static, SlideApp>, p: Pos2) {
 }
 
 #[test]
-fn sign_ribbon_formats_the_selected_native_object() {
+fn sign_tools_format_the_selected_native_object() {
     let mut s = Session::with_new();
     s.execute("signtext.create", &json!({"text":"Apfel Brot", "width": 320, "x": 180, "y": 160})).unwrap();
     let mut h = crate::test_harness::harness(s, Services::default());
-    h.state_mut().ui.tab = "Gebärden".into();
-    h.run_steps(4);
+    h.run_steps(5);
     for label in ["Fett", "Zentriert"] {
         h.get_by_label(label).click();
         h.run_steps(3);
@@ -241,7 +240,22 @@ fn sign_ribbon_formats_the_selected_native_object() {
 }
 
 #[test]
-fn sign_live_input_updates_images_without_moving_controls() {
+fn the_sign_tab_leads_to_the_folder_settings_until_a_folder_is_set() {
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_label("Gebärdenordner festlegen").click();
+    h.run_steps(4);
+    assert!(h.query_all_by_label("Icon-Ordner").next().is_some(), "the settings open on the folders");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    h.state_mut().ui.sign_library = Some(std::env::temp_dir().to_string_lossy().into_owned());
+    h.run_steps(4);
+    assert!(h.query_by_label("Gebärdenordner festlegen").is_none());
+}
+
+#[test]
+fn typing_updates_images_without_moving_the_sign_tools() {
     let path = std::env::temp_dir().join(format!("educraft-live-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
     let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
@@ -252,7 +266,7 @@ fn sign_live_input_updates_images_without_moving_controls() {
     h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
     h.run_steps(5);
     let anchor = h.get_by_label("Gebärdentext bearbeiten").rect();
-    h.get_by_role_and_label(Role::MultilineTextInput, "Direkteingabe").click();
+    h.state_mut().run("text.edit", json!({})).unwrap();
     h.run_steps(2);
     h.event(Event::Text(" Äpfel ".into()));
     h.run_steps(25);
@@ -273,7 +287,7 @@ fn keys_in_the_sign_tools_stay_in_their_field() {
     h.run_steps(5);
     let zoom = h.state().canvas_view.zoom;
     let shapes = h.state().session.active().unwrap().shapes().len();
-    let fields = [(Role::MultilineTextInput, "Direkteingabe"), (Role::SpinButton, "Schriftgröße")];
+    let fields = [(Role::SpinButton, "Bildgröße"), (Role::SpinButton, "Schriftgröße")];
     for (role, label) in fields {
         h.get_by_role_and_label(role, label).click();
         h.run_steps(2);
@@ -289,7 +303,60 @@ fn keys_in_the_sign_tools_stay_in_their_field() {
         assert!((h.state().canvas_view.zoom - zoom).abs() < 1e-9, "{label}");
     }
     let st = h.state().session.active().unwrap();
-    assert_eq!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().text, "fro");
+    assert_eq!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().text, "Brot");
+}
+
+#[test]
+fn dragging_a_sign_value_shows_at_once_and_is_one_undo_step() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 320, "x": 180, "y": 160, "framed": true})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(5);
+    let radius = |h: &egui_kittest::Harness<'_, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().corner_radius
+    };
+    let steps = |h: &egui_kittest::Harness<'_, SlideApp>| h.state().session.active().unwrap().history.undo.len();
+    let (first, before) = (radius(&h), steps(&h));
+    let at = h.get_by_role_and_label(Role::SpinButton, "Eckradius").rect().left_center() + egui::vec2(12.0, 0.0);
+    h.hover_at(at);
+    h.run_steps(2);
+    h.drag_at(at);
+    h.run_steps(2);
+    let mut seen = vec![first];
+    for x in [15.0, 30.0, 45.0] {
+        h.hover_at(at + egui::vec2(x, 0.0));
+        h.run_steps(2);
+        seen.push(radius(&h));
+    }
+    h.drop_at(at + egui::vec2(45.0, 0.0));
+    h.run_steps(3);
+    assert!(seen.windows(2).skip(1).all(|pair| pair[0] < pair[1]), "{seen:?}");
+    assert_eq!(steps(&h), before + 1);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(radius(&h), first);
+}
+
+#[test]
+fn the_sign_text_button_starts_typing_with_live_pictures() {
+    let path = std::env::temp_dir().join(format!("educraft-typed-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Gebärdentext").click();
+    h.run_steps(4);
+    h.event(Event::Text("Apfel".into()));
+    h.run_steps(25);
+    std::fs::remove_dir_all(path).unwrap();
+    let st = h.state().session.active().unwrap();
+    assert!(st.selection.text.is_some(), "the caret stays in the text");
+    let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap();
+    assert_eq!(sign.text, "Apfel");
+    assert_eq!(sign.annotations.len(), 1);
 }
 
 #[test]
@@ -363,6 +430,82 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
     assert!(h.query_by_label("Beste Treffer").is_none());
 }
 
+/// The click deselected the object before its tools read the number, which was lost.
+#[test]
+fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {
+    for (label, digits, escape) in [("Schriftgröße", "33", false), ("Bildgröße", "150", false), ("Schriftgröße", "33", true)] {
+        let mut s = Session::with_new();
+        s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+        let mut h = crate::test_harness::harness(s, Services::default());
+        h.run_steps(3);
+        let look = |h: &Harness<'static, SlideApp>| {
+            let sign = h.state().session.active().unwrap().shapes()[0].sign_text.clone().unwrap();
+            (sign.styles.first().and_then(|style| style.props.size), sign.picture_scale)
+        };
+        let (before, steps) = (look(&h), h.state().session.active().unwrap().history.undo.len());
+        // On the reach of the handles, where the press must not become part of the change.
+        let x = h.state().session.active().unwrap().shapes()[0].xfrm.unwrap();
+        let at = screen(h.state(), x.x + 60.0, x.y) - vec2(0.0, 8.0);
+        h.get_by_role_and_label(Role::SpinButton, label).click();
+        h.run_steps(2);
+        h.event(Event::Text(digits.into()));
+        h.run_steps(2);
+        if escape {
+            h.key_press(egui::Key::Escape);
+            h.run_steps(2);
+        }
+        click(&mut h, at);
+        h.run_steps(3);
+        let st = h.state().session.active().unwrap();
+        assert!(st.selection.shapes.is_empty(), "{label}: one click deselects");
+        assert_eq!(st.history.undo.len(), steps + usize::from(!escape), "{label}");
+        let mut expected = before;
+        match (escape, label) {
+            (true, _) => {}
+            (false, "Schriftgröße") => expected.0 = Some(33.0),
+            _ => expected.1 = 1.5,
+        }
+        assert_eq!(look(&h), expected, "{label}, escape {escape}");
+    }
+}
+
+/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+#[test]
+fn one_click_beside_a_sign_text_deselects_it() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let frame = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let shape = st.shapes().iter().find(|shape| json!(shape.id) == id).unwrap();
+        shape.xfrm.unwrap()
+    };
+    let before = frame(&h);
+    let (top, bottom) = (screen(h.state(), before.x, before.y), screen(h.state(), before.x + before.w, before.y + before.h));
+    let middle = (top.x + bottom.x) / 2.0;
+    let turn = screen(h.state(), before.x + before.w / 2.0, before.y) - vec2(0.0, 24.0);
+    let beside = [pos2(middle, bottom.y + 8.0), pos2(top.x + 60.0, top.y - 8.0), pos2(top.x - 7.0, top.y - 7.0), turn, pos2(middle, bottom.y + 60.0)];
+    for typing in [false, true] {
+        for at in beside {
+            h.state_mut().run("edit.select", json!({"id": id})).unwrap();
+            if typing {
+                h.state_mut().run("text.edit", json!({})).unwrap();
+            }
+            // Apart from the click before, or the two would be a double click.
+            h.input_mut().time = Some(h.ctx.input(|input| input.time) + 1.0);
+            h.run_steps(2);
+            click(&mut h, at);
+            h.run_steps(2);
+            let st = h.state().session.active().unwrap();
+            assert!(st.selection.shapes.is_empty() && st.selection.text.is_none(), "typing {typing}, click at {at:?}");
+            assert_eq!(frame(&h), before);
+        }
+    }
+}
+
 #[test]
 fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut s = Session::with_new();
@@ -370,13 +513,15 @@ fn clicking_a_selected_sign_word_opens_its_choices() {
     let mut h = crate::test_harness::harness(s, Services::default());
     h.run_steps(3);
     h.get_by_label("Gebärdentext bearbeiten");
-    let plus = h.get_by_role_and_label(Role::Button, "+ Schriftgröße erhöhen").rect();
-    let minus = h.get_by_role_and_label(Role::Button, "− Schriftgröße verringern").rect();
     for label in ["Schriftgröße", "Zeilenabstand", "Abstand Bild–Text", "Bildgröße", "Wortabstand"] {
-        h.get_by_role_and_label(Role::Label, label);
-        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("+ {label} erhöhen")).rect().right(), plus.right());
-        assert_eq!(h.get_by_role_and_label(Role::Button, &format!("− {label} verringern")).rect().left(), minus.left());
+        h.get_by_role_and_label(Role::SpinButton, label);
     }
+    // The upper arrow at the end of a field steps its value up.
+    let field = h.get_by_role_and_label(Role::SpinButton, "Wortabstand").rect();
+    click(&mut h, field.right_top() + egui::vec2(-8.0, 6.0));
+    h.run_steps(3);
+    let st = h.state().session.active().unwrap();
+    assert!(st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap().word_spacing > 1.0);
     let st = h.state().session.active().unwrap();
     let shape = st.shape(st.selection.shapes[0]).unwrap();
     let x = shape.xfrm.unwrap();
@@ -827,4 +972,134 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
         })
         .collect();
     assert!(clashes.is_empty(), "egui reported id clashes: {clashes:?}");
+}
+
+#[test]
+fn a_sign_table_is_typed_in_grows_by_rows_and_takes_several_signs_per_word() {
+    let path = std::env::temp_dir().join(format!("educraft-table-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    for (name, shade) in [("Nuss", 10), ("Creme", 80), ("Zutaten", 120)] {
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [shade, 140, 20, 255].repeat(16) }.to_png();
+        std::fs::write(path.join(format!("{name}.png")), png).unwrap();
+    }
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Rezeptseite").click();
+    h.run_steps(4);
+    let id = h.state().session.active().unwrap().selection.shapes[0];
+    let sign = |h: &Harness<'static, SlideApp>, row: usize| {
+        let st = h.state().session.active().unwrap();
+        st.shape(id).unwrap().sign_at(Some((row, 1))).unwrap().clone()
+    };
+    h.get_by_role_and_label(Role::Button, "Bild einfügen, Zeile 1");
+    // A new row is ready for its sentence.
+    h.get_by_role_and_label(Role::Button, "Zeile darunter einfügen").click();
+    h.run_steps(4);
+    h.event(Event::Text("Zutaten Nusscreme".into()));
+    h.run_steps(25);
+    assert_eq!(sign(&h, 3).text, "Zutaten Nusscreme");
+    assert_eq!(sign(&h, 3).annotations.len(), 1);
+    assert!(h.state().session.active().unwrap().selection.text.is_some(), "the lookup must not end typing");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    let word = "Gebärden zur Auswahl · Nusscreme";
+    h.get_by_role_and_label(Role::Button, &format!("{word}, keine Gebärde gefunden")).click();
+    h.run_steps(3);
+    let pick = |h: &mut Harness<'static, SlideApp>, query: &str, name: &str| {
+        h.get_by_label("Gebärden suchen").click();
+        h.run_steps(2);
+        h.event(Event::Text(query.into()));
+        h.run_steps(14);
+        h.get_by_role_and_label(Role::Button, name).click();
+        h.run_steps(4);
+    };
+    pick(&mut h, "Nuss", "Nuss");
+    h.get_by_role_and_label(Role::Button, word).click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "+ Weitere Gebärde daneben").click();
+    h.run_steps(2);
+    pick(&mut h, "Creme", "Creme");
+    let ids = |sign: &deckcraft_model::SignText| sign.annotations[1].pictures.iter().map(|p| p.sign_id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&sign(&h, 3)), ["Nuss.png", "Creme.png"]);
+    h.get_by_role_and_label(Role::Button, word).click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "× Nuss entfernen").click();
+    h.run_steps(3);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(ids(&sign(&h, 3)), ["Creme.png"]);
+}
+
+#[test]
+fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed() {
+    let path = std::env::temp_dir().join(format!("educraft-cover-{}", std::process::id()));
+    let folder = |name: &str, pictures: &[(&str, u8, usize, usize)]| {
+        let folder = path.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (word, shade, w, h) in pictures {
+            let png = deckcraft_render::Image { width: *w as u32, height: *h as u32, pixels: [*shade, 140, 60, 255].repeat(w * h) }.to_png();
+            std::fs::write(folder.join(format!("{word}.png")), png).unwrap();
+        }
+        folder.to_string_lossy().into_owned()
+    };
+    let signs = folder("signs", &[("Zutaten", 200, 9, 10), ("Mehl", 120, 9, 10)]);
+    let pictures = folder("pictures", &[("Mehl", 20, 14, 10), ("Löffel", 80, 14, 10)]);
+    let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = Some(signs);
+    h.state_mut().ui.picture_library = Some(pictures);
+    h.state_mut().ui.tab = "Gebärden".into();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Rezept-Deckblatt").click();
+    h.run_steps(4);
+    let id = h.state().session.active().unwrap().selection.shapes[0];
+    let table = |h: &Harness<'static, SlideApp>| match &h.state().session.active().unwrap().shape(id).unwrap().kind {
+        deckcraft_model::ShapeKind::Table(table) => table.clone(),
+        other => panic!("no table: {other:?}"),
+    };
+    // The caret waits in the heading, and Tab goes on to the first field.
+    h.event(Event::Text("Zutaten".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    h.event(Event::Text("170g Mehl".into()));
+    h.run_steps(25);
+    let field = table(&h).cell(1, 0).unwrap().clone();
+    assert_eq!(field.plain_text(), "170g Mehl");
+    assert_eq!(field.sign_text.as_ref().unwrap().annotations.len(), 1);
+    let found = field.picture.unwrap().media;
+    assert!(found.is_some());
+    assert_eq!(table(&h).cell(0, 0).unwrap().sign_text.as_ref().unwrap().annotations.len(), 1);
+    // A fifth field begins a row of its own and can be typed in right away.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    for _ in 0..3 {
+        h.get_by_role_and_label(Role::Button, "Feld nach hinten").click();
+        h.run_steps(3);
+    }
+    assert_eq!(table(&h).cell(1, 3).unwrap().plain_text(), "170g Mehl");
+    h.get_by_role_and_label(Role::Button, "Feld hinzufügen").click();
+    h.run_steps(3);
+    h.event(Event::Text("Salz".into()));
+    h.run_steps(25);
+    assert_eq!(table(&h).cell(2, 0).unwrap().plain_text(), "Salz");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    // The folder offers other pictures for a field.
+    h.get_by_role_and_label(Role::Button, "Bild einfügen, Feld 5").click();
+    h.run_steps(14);
+    h.get_by_label("Nichts Passendes gefunden.");
+    h.get_by_label("Im Bilder-Ordner suchen").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(Event::Text("Löf".into()));
+    h.run_steps(14);
+    h.get_by_role_and_label(Role::Button, "Löffel").click();
+    h.run_steps(4);
+    let chosen = table(&h).cell(2, 0).unwrap().picture.clone().unwrap();
+    assert!(chosen.media.is_some() && chosen.media != found && chosen.found_for.is_none());
+    h.get_by_role_and_label(Role::Button, "Feld entfernen").click();
+    h.run_steps(4);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(table(&h).n_rows(), 2);
 }

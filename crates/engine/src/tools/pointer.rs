@@ -140,7 +140,7 @@ impl Session {
             }
             PointerKind::Down => self.down(p, ev.mods, tol, transform_hit),
             PointerKind::Drag => self.drag(p, ev.mods, tol),
-            PointerKind::Up => self.up(p, tol),
+            PointerKind::Up => self.up(p, ev.mods, tol),
             PointerKind::DoubleClick => {
                 let before = self.text_selection();
                 let r = self.double_click(p, tol)?;
@@ -199,6 +199,22 @@ impl Session {
         {
             st.interaction = Some(crate::Interaction { label: label.into(), doc: st.doc.clone(), selection: st.selection.clone(), vertex_kind });
         }
+    }
+
+    /// Everything run until [`end_live_edit`](Self::end_live_edit) becomes one undo step named `label`: a value
+    /// dragged in a field, whose steps show on the slide at once. Calling it again changes nothing.
+    pub fn begin_live_edit(&mut self, label: &str) {
+        self.begin(label);
+    }
+
+    /// Ends the live edit `label`. Another interaction that is running goes on.
+    pub fn end_live_edit(&mut self, label: &str) {
+        self.commit_named(label);
+    }
+
+    /// Whether the interaction in progress has left the document as it was at the press.
+    fn interaction_unchanged(&self) -> bool {
+        self.active().is_some_and(|st| st.interaction.as_ref().is_some_and(|i| Arc::ptr_eq(&i.doc, &st.doc)))
     }
 
     fn commit(&mut self) {
@@ -490,7 +506,7 @@ impl Session {
     }
 
     /// Handle a pointer release and finalize the active tool interaction.
-    fn up(&mut self, p: Point, tol: f64) -> Result<Value> {
+    fn up(&mut self, p: Point, mods: Mods, tol: f64) -> Result<Value> {
         let drag = self.tool.drag.take();
         self.tool.guides.clear();
         self.tool.sites.clear();
@@ -602,6 +618,15 @@ impl Session {
                     self.begin("Ink");
                     out = self.add_ink(points)?;
                 }
+            }
+            // The controls reach past the box, partly without showing it. A click there that sizes or turns nothing is
+            // a click beside the object: it goes to whatever lies there.
+            Some(Drag::Resize { origs, .. } | Drag::Rotate { origs, .. })
+                if self.interaction_unchanged() && origs.iter().all(|(_, x)| edit_zone(x, p, tol) == EditZone::Outside) =>
+            {
+                self.commit();
+                self.down(p, mods, tol, Some(None))?;
+                return self.up(p, mods, tol);
             }
             Some(Drag::Resize { origs, .. }) => {
                 let changed: Vec<ShapeId> = origs

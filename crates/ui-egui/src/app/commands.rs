@@ -337,8 +337,17 @@ impl SlideApp {
                         }
                         self.open_dialog("signLibrary", json!({"shapeId": id}));
                     }
-                    Some(shape) if shape.text.is_some() => return Err(crate::i18n::t_flat("Schreibe zuerst etwas ins Textfeld.")),
-                    _ => return self.run("insert.textBox", json!({})),
+                    empty => {
+                        // Nothing to convert yet: an empty sign text to type into, where pictures appear while typing.
+                        let made = match empty.filter(|shape| shape.text.is_some() && !shape.locked).map(|shape| shape.id) {
+                            Some(id) => self.run("signtext.convert", json!({"id": id}))?,
+                            None => self.run("signtext.create", json!({}))?,
+                        };
+                        if !self.ui.sign_library.as_ref().is_some_and(|path| std::path::Path::new(path).is_dir()) {
+                            self.open_dialog("signLibrary", json!({}));
+                        }
+                        return Ok(made);
+                    }
                 }
             }
             "app.smartArtPictureDialog" => {

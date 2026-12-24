@@ -108,6 +108,14 @@ pub fn place_master_texts(pres: &Presentation, master: &deckcraft_model::Master,
     out.texts
 }
 
+/// The words of sign text; `m` maps its layout to where it stands.
+fn place_sign(out: &mut Placed, sign: crate::sign_text::Layout, m: Affine) {
+    for label in sign.labels {
+        let at = m * Affine::translate((label.x, label.y));
+        out.texts.push(PlacedText { transform: crate::text_transform(at, label.rect, label.text.rotation), layout: label.text, body: label.body });
+    }
+}
+
 /// `group` is the index in `out.shapes` of the enclosing group; `own` is true for the slide's own
 /// shapes (recorded in `out.shapes`), false for the layout's and master's.
 #[allow(clippy::too_many_arguments)]
@@ -142,6 +150,9 @@ fn place(out: &mut Placed, rctx: &Ctx, fields: &SlideFields, s: &Shape, parent: 
             // Cell text, laid out exactly as the table draws it.
             // The table's style is looked up once, not once per cell.
             let def = table::resolve_style(rctx, t);
+            for (_, rect, _, layout) in table::sign_layouts(rctx, t) {
+                place_sign(out, layout, m * Affine::translate((rect.x0, rect.y0)));
+            }
             for (r, c, rect) in table::cell_rects(t, &table::row_heights(rctx, t, fields)) {
                 let Some(cell) = t.cell(r, c).filter(|cell| !cell.text.is_empty()) else { continue };
                 let body = table::cell_body_with_def(rctx, def, t, r, c, cell);
@@ -154,14 +165,7 @@ fn place(out: &mut Placed, rctx: &Ctx, fields: &SlideFields, s: &Shape, parent: 
             if let Some(sign) = &s.sign_text {
                 let layout = crate::sign_text::layout(rctx, sign);
                 let content = m * Affine::scale_non_uniform(x.w / layout.width, x.h / layout.height);
-                for label in layout.labels {
-                    let at = content * Affine::translate((label.x, label.y));
-                    out.texts.push(PlacedText {
-                        transform: crate::text_transform(at, label.rect, label.text.rotation),
-                        layout: label.text,
-                        body: label.body,
-                    });
-                }
+                place_sign(out, layout, content);
                 return;
             }
             let Some(body) = s.text.as_ref().filter(|b| !b.is_empty()) else { return };

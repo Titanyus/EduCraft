@@ -40,6 +40,19 @@ struct Loc {
     cell: Option<(usize, usize)>,
 }
 
+/// Visit the text of `sign` as a body and take over what `f` changes in it.
+fn sign_body(sign: &mut deckcraft_model::SignText, f: impl FnOnce(&mut TextBody)) {
+    let mut body = super::sign_body::to_body(sign);
+    let before = body.clone();
+    f(&mut body);
+    // Text that no longer fits is left as it was.
+    if body != before
+        && let Ok(changed) = super::sign_body::from_body(sign.clone(), &body)
+    {
+        *sign = changed;
+    }
+}
+
 /// Visit every text body on a slide: shapes depth-first (groups, table cells), then the notes.
 fn bodies(slide: &mut Slide, f: &mut dyn FnMut(Loc, &mut TextBody)) {
     fn rec(shapes: &mut [Shape], depth: usize, f: &mut dyn FnMut(Loc, &mut TextBody)) {
@@ -48,14 +61,8 @@ fn bodies(slide: &mut Slide, f: &mut dyn FnMut(Loc, &mut TextBody)) {
         }
         for sh in shapes {
             let id = Some(u64::from(sh.id.0));
-            if let Some(sign) = &sh.sign_text {
-                let mut body = super::sign_body::to_body(sign);
-                let before = body.clone();
-                f(Loc { shape: id, cell: None }, &mut body);
-                if body != before {
-                    // Text that no longer fits is left as it was.
-                    sh.sign_text = super::sign_body::from_body(sign.clone(), &body).ok().or(sh.sign_text.take());
-                }
+            if let Some(sign) = &mut sh.sign_text {
+                sign_body(sign, |body| f(Loc { shape: id, cell: None }, body));
             } else if let Some(t) = &mut sh.text {
                 f(Loc { shape: id, cell: None }, t);
             }
@@ -63,7 +70,11 @@ fn bodies(slide: &mut Slide, f: &mut dyn FnMut(Loc, &mut TextBody)) {
                 ShapeKind::Table(t) => {
                     for (r, row) in t.rows.iter_mut().enumerate() {
                         for (c, cell) in row.cells.iter_mut().enumerate() {
-                            f(Loc { shape: id, cell: Some((r, c)) }, &mut cell.text);
+                            let at = Loc { shape: id, cell: Some((r, c)) };
+                            match &mut cell.sign_text {
+                                Some(sign) => sign_body(sign, |body| f(at, body)),
+                                None => f(at, &mut cell.text),
+                            }
                         }
                     }
                 }

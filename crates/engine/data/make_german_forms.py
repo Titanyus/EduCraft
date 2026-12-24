@@ -14,7 +14,7 @@ import collections
 import re
 import sys
 
-WORD = re.compile(r"[a-zäöüßéèêàâçñôîûëï]{1,40}")
+WORD = re.compile(r"[a-zäöüßéèêàâçñôîûëï]{2,40}")
 TABLE = re.compile(r"\{\{Deutsch (Verb|Substantiv|Adjektiv) Übersicht")
 ENDINGS = ("", "e", "en", "er", "es", "em")
 
