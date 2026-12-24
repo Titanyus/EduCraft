@@ -126,7 +126,7 @@ round trips introduce floating-point noise.
 | Behaviour | PowerPoint | DeckCraft |
 |---|---|---|
 | Selection handles, rotation handle, yellow adjustment handles | yes | yes; an empty No Fill shape passes interior clicks to underlying objects while its outline and handles remain selectable. Explicit, style and theme fills resolve as rendered; tests also cover locked outline targets and empty interiors without an outline (#1621) |
-| Marquee, Shift/Cmd multi-select, Tab to cycle | yes | yes |
+| Marquee, Shift/Cmd multi-select, Tab to cycle | yes | yes; the marquee takes every object it touches (PowerPoint: only fully enclosed ones by default) |
 | Objects off the slide: drawn on the area around it in Normal view (full strength, master graphics too), selectable and movable there; clipped in the show, exports and thumbnails | yes | yes (#270) |
 | Scroll bars on the slide pane when the zoomed slide is larger than the window | yes | yes, on each axis that overflows: drag the thumb or click the track; the wheel and trackpad still pan. The vertical bar does not turn the page (#1157) |
 | Smart guides (edges, centres, equal spacing) | yes | yes |

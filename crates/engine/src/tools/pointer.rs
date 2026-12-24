@@ -1,4 +1,4 @@
-use super::hit::{EditZone, contains_rect, edit_zone, edited_box, hit_shape, in_table_cell, is_text_first, shape_in_front};
+use super::hit::{EditZone, band_touches, edit_zone, edited_box, hit_shape, in_table_cell, is_text_first, shape_in_front};
 use super::{
     Arc, DRAW_TABLE, Drag, HistoryEntry, Hit, Mods, Point, PointerEvent, PointerKind, Rect, Result, Session, ShapeId, ShapeKind, TABLE_ERASER,
     TextTarget, ToolKind, Value, Xfrm, box_handles, cmd, is_freeform_tool, json, wordart_handles, xfrm_of,
@@ -530,7 +530,7 @@ impl Session {
                         .shapes()
                         .iter()
                         .filter(|s| !s.hidden && !s.locked)
-                        .filter(|s| contains_rect(r, xfrm_of(&st.doc, &st.selection, s).bounds()))
+                        .filter(|s| band_touches(r, start, &xfrm_of(&st.doc, &st.selection, s), s.is_line()))
                         .map(|s| s.id)
                         .collect();
                     self.select(|_, sel| {
