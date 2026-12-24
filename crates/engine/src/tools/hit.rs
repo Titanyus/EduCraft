@@ -98,8 +98,26 @@ pub(super) fn edit_zone(x: &Xfrm, p: Point, tol: f64) -> EditZone {
     if l.x > inner && l.y > inner && l.x < w - inner && l.y < h - inner { EditZone::Inside } else { EditZone::Frame }
 }
 
-pub(super) fn contains_rect(outer: Rect, inner: Rect) -> bool {
-    inner.x0 >= outer.x0 && inner.y0 >= outer.y0 && inner.x1 <= outer.x1 && inner.y1 <= outer.y1
+/// Whether a selection band dragged from `start` over `band` picks up shape box `x`: the band has to touch the box as it
+/// is drawn (turned, or the stroke of a line), not enclose it. A box around `start` was see-through there, such as an
+/// empty frame, and stays out so its contents can be picked inside it.
+pub(super) fn band_touches(band: Rect, start: Point, x: &Xfrm, line: bool) -> bool {
+    let a = x.affine();
+    let corners: &[(f64, f64)] = if line { &[(0.0, 0.0), (x.w, x.h)] } else { &[(0.0, 0.0), (x.w, 0.0), (x.w, x.h), (0.0, x.h)] };
+    let shape: Vec<Point> = corners.iter().map(|c| a * Point::new(c.0, c.1)).collect();
+    if !line && edit_zone(x, start, 0.0) != EditZone::Outside {
+        return false;
+    }
+    let band = [Point::new(band.x0, band.y0), Point::new(band.x1, band.y0), Point::new(band.x1, band.y1), Point::new(band.x0, band.y1)];
+    // Two convex outlines are apart exactly when the normal of one of their edges separates them.
+    let span = |points: &[Point], axis: Vec2| {
+        points.iter().map(|p| p.to_vec2().dot(axis)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+    };
+    let edges = shape.iter().zip(shape.iter().cycle().skip(1)).map(|(p, q)| *q - *p);
+    edges.map(|e| Vec2::new(-e.y, e.x)).chain([Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)]).all(|axis| {
+        let ((lo, hi), (from, to)) = (span(&shape, axis), span(&band, axis));
+        lo <= to && from <= hi
+    })
 }
 
 pub(super) fn constrain_45(a: Point, b: Point) -> Point {

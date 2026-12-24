@@ -1979,6 +1979,13 @@ fn themes_and_slide_size() {
     assert_eq!((s.doc().unwrap().doc.slide_size.width, s.doc().unwrap().doc.slide_size.height), (540.0, 960.0));
     s.execute("design.slideSize", &json!({"w": 540.0, "h": 960.0, "orientation": "landscape"})).unwrap();
     assert_eq!((s.doc().unwrap().doc.slide_size.width, s.doc().unwrap().doc.slide_size.height), (960.0, 540.0));
+    // A4 is the sheet itself (210 x 297 mm), so a worksheet fills the page when printed.
+    for (orientation, w_mm, h_mm) in [("portrait", 210.0, 297.0), ("landscape", 297.0, 210.0)] {
+        s.execute("design.slideSize", &json!({"preset": "a4", "orientation": orientation})).unwrap();
+        let size = s.doc().unwrap().doc.slide_size;
+        let mm = |pt: f64| pt * 25.4 / 72.0;
+        assert!((mm(size.width) - w_mm).abs() < 0.1 && (mm(size.height) - h_mm).abs() < 0.1, "{orientation}: {size:?}");
+    }
     assert!(s.execute("design.slideSize", &json!({"preset": "standard", "orientation": "sideways"})).is_err());
     s.execute("design.headerFooter", &json!({"slideNumber": true, "footer": true, "footerText": "Hello"})).unwrap();
     let v = s.execute("slide.inspect", &json!({})).unwrap();
@@ -3134,11 +3141,43 @@ fn shapes_off_the_slide_can_be_selected_and_moved() {
     s.pointer(ev(PointerKind::Down, -30.0, 340.0)).unwrap();
     s.pointer(ev(PointerKind::Up, -30.0, 340.0)).unwrap();
     assert_eq!(s.doc().unwrap().selection.shapes.iter().map(|i| i.0 as u64).collect::<Vec<_>>(), vec![half]);
-    // A marquee started on the pasteboard selects what it encloses there.
+    // A marquee started on the pasteboard selects what it touches there.
     s.pointer(ev(PointerKind::Down, -100.0, 250.0)).unwrap();
     s.pointer(ev(PointerKind::Drag, 80.0, 420.0)).unwrap();
     s.pointer(ev(PointerKind::Up, 80.0, 420.0)).unwrap();
     assert_eq!(s.doc().unwrap().selection.shapes.iter().map(|i| i.0 as u64).collect::<Vec<_>>(), vec![half]);
+}
+
+/// A selection band picks up what it touches, and leaves out what only its bounding box or the space around it reaches.
+#[test]
+fn a_selection_band_takes_the_shapes_it_touches() {
+    let mut s = session();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let mut add = |params: Value| s.execute("shape.insert", &params).unwrap()["id"].as_u64().unwrap();
+    let frame = add(json!({"preset": "rect", "rect": [100.0, 100.0, 500.0, 300.0]}));
+    let left = add(json!({"preset": "rect", "rect": [150.0, 150.0, 100.0, 80.0]}));
+    let right = add(json!({"preset": "rect", "rect": [350.0, 150.0, 100.0, 80.0]}));
+    let turned = add(json!({"preset": "rect", "rect": [700.0, 100.0, 200.0, 20.0]}));
+    let line = add(json!({"preset": "line", "rect": [700.0, 300.0, 200.0, 200.0]}));
+    s.execute("shape.fill", &json!({"ids": [frame], "none": true})).unwrap();
+    s.execute("shape.rotate", &json!({"ids": [turned], "to": 45.0})).unwrap();
+    let mut band = |from: (f64, f64), to: (f64, f64)| {
+        s.execute("edit.deselect", &json!({})).unwrap();
+        for (kind, (x, y)) in [(PointerKind::Down, from), (PointerKind::Drag, to), (PointerKind::Up, to)] {
+            s.pointer(PointerEvent { kind, x, y, mods: Mods::default(), tol: 3.0, pressure: None }).unwrap();
+        }
+        s.doc().unwrap().selection.shapes.iter().map(|id| u64::from(id.0)).collect::<Vec<_>>()
+    };
+    // From the empty space inside a frame: its contents, without the frame.
+    assert_eq!(band((120.0, 200.0), (380.0, 210.0)), [left, right]);
+    assert_eq!(band((300.0, 160.0), (380.0, 210.0)), [right]);
+    // From outside, the frame is touched too.
+    assert_eq!(band((50.0, 200.0), (160.0, 210.0)), [frame, left]);
+    // The corners of the box around a turned shape or a line are empty.
+    assert_eq!(band((850.0, 45.0), (870.0, 60.0)), [] as [u64; 0]);
+    assert_eq!(band((850.0, 45.0), (790.0, 120.0)), [turned]);
+    assert_eq!(band((850.0, 310.0), (890.0, 340.0)), [] as [u64; 0]);
+    assert_eq!(band((850.0, 310.0), (780.0, 400.0)), [line]);
 }
 
 fn title_text(s: &Session) -> String {

@@ -39,10 +39,14 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             Button::command(settings).label(tl!("Gebärdenordner festlegen")).icon(Icon::Warning.id()).arrangement(Arrangement::Stacked).show(ui);
         }
     });
-    row.group(RibbonGroup::new("icons", tl!("Icon-Bibliothek"), Icon::Icons.id().into()), |ui| {
+    row.group(RibbonGroup::new("illustrations", tl!("Shapes"), Icon::Shapes.id().into()), |ui| {
+        shapes_button(app, ui);
+        icons_button(app, ui);
+    });
+    row.group(RibbonGroup::new("icons", tl!("Icon-Bibliothek"), Icon::IconPackage.id().into()), |ui| {
         Button::command(CommandRef::with_params("view.pane", json!({"pane": "icons", "toggle": true})))
             .label(tl!("Icon-Bibliothek"))
-            .icon(Icon::Icons.id())
+            .icon(Icon::IconPackage.id())
             .arrangement(Arrangement::Stacked)
             .enabled(desktop)
             .show(ui);
@@ -51,6 +55,36 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 
 fn picture_button(ui: &mut Ui, label: &'static str) {
     Button::command("app.insertPictureDialog").label(label).icon(Icon::Picture.id()).arrangement(Arrangement::Stacked).show(ui);
+}
+
+/// The shapes gallery: a click picks the shape to draw.
+fn shapes_button(app: &mut SlideApp, ui: &mut Ui) {
+    let shapes = Button::new(tl!("Shapes"))
+        .icon(Icon::Shapes.id())
+        .arrangement(Arrangement::Stacked)
+        .enabled(commands::resolve(ui.ctx(), "shape.insert").enabled)
+        .popup(PopupKind::Menu)
+        .show(ui);
+    Menu::new(tl!("Shapes")).opened_by(&shapes.response, Trigger::Click).show(ui, |ui, cx| {
+        if let Some(preset) = shapes_gallery(ui, cx) {
+            let tool = states::tool_ref(&ToolKind::Shape { preset: preset.into() }, false);
+            let _ = app.run(&tool.id, tool.params);
+            cx.request_close();
+        }
+    });
+}
+
+/// The built-in line symbols, not the picture packages of the icon library pane.
+fn icons_button(app: &mut SlideApp, ui: &mut Ui) {
+    let icons = Button::new(tl!("Icons"))
+        .icon(Icon::Icons.id())
+        .arrangement(Arrangement::Stacked)
+        .enabled(commands::resolve(ui.ctx(), "insert.icon").enabled)
+        .popup(PopupKind::Dialog)
+        .show(ui);
+    Popover::new(tl!("Icons"), Bind::kept()).overlay(|overlay| overlay.opened_by(&icons.response, Trigger::Click)).show(ui, |ui, cx| {
+        icons_popup(app, ui, cx);
+    });
 }
 
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
@@ -113,28 +147,8 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .show(ui);
     });
     row.group(RibbonGroup::new("illustrations", "Illustrations", Icon::Shapes.id().into()), |ui| {
-        let shapes = Button::new(tl!("Shapes"))
-            .icon(Icon::Shapes.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(commands::resolve(ui.ctx(), "shape.insert").enabled)
-            .popup(PopupKind::Menu)
-            .show(ui);
-        Menu::new(tl!("Shapes")).opened_by(&shapes.response, Trigger::Click).show(ui, |ui, cx| {
-            if let Some(preset) = shapes_gallery(ui, cx) {
-                let tool = states::tool_ref(&ToolKind::Shape { preset: preset.into() }, false);
-                let _ = app.run(&tool.id, tool.params);
-                cx.request_close();
-            }
-        });
-        let icons = Button::new(tl!("Icons"))
-            .icon(Icon::Icons.id())
-            .arrangement(Arrangement::Stacked)
-            .enabled(commands::resolve(ui.ctx(), "insert.icon").enabled)
-            .popup(PopupKind::Dialog)
-            .show(ui);
-        Popover::new(tl!("Icons"), Bind::kept()).overlay(|overlay| overlay.opened_by(&icons.response, Trigger::Click)).show(ui, |ui, cx| {
-            icons_popup(app, ui, cx);
-        });
+        shapes_button(app, ui);
+        icons_button(app, ui);
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "smartart"})))
             .label(tl!("Diagram"))
             .icon(Icon::SmartArt.id())
