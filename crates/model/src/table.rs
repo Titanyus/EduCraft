@@ -157,6 +157,11 @@ impl Table {
     pub fn is_cover(&self) -> bool {
         self.rows.iter().flat_map(|row| &row.cells).any(Cell::is_card)
     }
+    /// The colour of the lines that cells draw in one colour of their own.
+    pub fn line_color(&self) -> Option<&ColorRef> {
+        let lines = self.rows.iter().flat_map(|row| &row.cells).flat_map(|cell| cell.borders.iter().flatten());
+        lines.filter_map(|line| line.fill.as_ref()).find_map(|fill| if let Fill::Solid { color } = fill { Some(color) } else { None })
+    }
     /// Whether text can be typed into a cell: not into pictures and the free places of a cover.
     pub fn takes_text(&self, r: usize, c: usize) -> bool {
         self.cell(r, c).is_some_and(|cell| !cell.is_covered() && (cell.sign_text.is_some() || (cell.picture.is_none() && !self.is_cover())))

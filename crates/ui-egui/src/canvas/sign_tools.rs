@@ -546,38 +546,20 @@ fn row_memory(target: Target) -> Id {
     Id::unique(("educraft.sign-row", target))
 }
 
-/// The buttons that add and remove table rows, and the colour of its lines; the command clicked and the row it is for.
-fn row_tools(app: &mut SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
-    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
-    ui.ctx().data_mut(|data| data.insert_temp(row_memory(target), row));
+/// The buttons that add and remove table rows; the command clicked.
+fn row_tools(ui: &mut Ui, rows: usize) -> Option<&'static str> {
     let mut clicked = None;
-    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        // A row number of two digits still leaves room for all buttons.
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.label(format!("{} {}", tl!("Zeile"), row + 1));
-        let buttons = [
-            (Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true),
-            (Icon::InsertBelow, tl!("Zeile darunter einfügen"), "table.insertRowBelow", true),
-            (Icon::Minus, tl!("Zeile löschen"), "table.deleteRow", rows > 1),
-        ];
-        for (icon, name, command, enabled) in buttons {
-            if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
-                clicked = Some((command, row));
-            }
+    let mut button = |ui: &mut Ui, icon: Icon, name, command, enabled| {
+        if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
+            clicked = Some(command);
         }
-        saved_buttons(app, ui, target);
-    });
+    };
+    button(ui, Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true);
+    button(ui, Icon::InsertBelow, tl!("Zeile darunter einfügen"), "table.insertRowBelow", true);
+    // The button that removes stands in the last of four places, as on a cover.
+    ui.add_space(24.0);
+    button(ui, Icon::Minus, tl!("Zeile löschen"), "table.deleteRow", rows > 1);
     clicked
-}
-
-/// The presets and the own signs of words, set apart from the buttons before them.
-fn saved_buttons(app: &mut SlideApp, ui: &mut Ui, target: Target) {
-    ui.add(egui::Separator::default().spacing(8.0));
-    super::sign_presets::button(app, ui, target.shape);
-    if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
-        app.open_dialog("signExceptions", json!({}));
-    }
 }
 
 /// What the background colour of table `target` goes to: the cells selected in it, else `tile`.
@@ -606,33 +588,24 @@ fn current_field(app: &SlideApp, ui: &Ui, target: Target, fields: &[(usize, usiz
     typing.or(picked).or_else(last_used).filter(known).or(fields.last().copied()).unwrap_or_default()
 }
 
-/// The buttons that add, remove and move the fields of a cover.
+/// The buttons that add, move and remove the fields of a cover.
 fn field_tools(ui: &mut Ui, fields: &[(usize, usize)], current: (usize, usize)) -> Option<(&'static str, serde_json::Value)> {
     let place = fields.iter().position(|cell| *cell == current);
     let cell = json!([current.0, current.1]);
     let mut clicked = None;
-    ui.horizontal(|ui| {
-        ui.label(place.map_or_else(|| tl!("Überschrift").to_string(), |place| format!("{} {}", tl!("Feld"), place + 1)));
-        let after = if place.is_some() { json!({"after": cell}) } else { json!({}) };
-        let last = fields.len().saturating_sub(1);
-        let buttons = [
-            (Icon::Plus, tl!("Feld hinzufügen"), "signcover.addField", after, true),
-            (Icon::Minus, tl!("Feld entfernen"), "signcover.removeField", json!({"cell": cell}), place.is_some() && last > 0),
-            (Icon::ChevronLeft, tl!("Feld nach vorn"), "signcover.moveField", json!({"cell": cell, "by": -1}), place.is_some_and(|place| place > 0)),
-            (
-                Icon::ChevronRight,
-                tl!("Feld nach hinten"),
-                "signcover.moveField",
-                json!({"cell": cell, "by": 1}),
-                place.is_some_and(|place| place < last),
-            ),
-        ];
-        for (icon, name, command, params, enabled) in buttons {
-            if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
-                clicked = Some((command, params));
-            }
+    let after = if place.is_some() { json!({"after": cell}) } else { json!({}) };
+    let last = fields.len().saturating_sub(1);
+    let buttons = [
+        (Icon::Plus, tl!("Feld hinzufügen"), "signcover.addField", after, true),
+        (Icon::ChevronLeft, tl!("Feld nach vorn"), "signcover.moveField", json!({"cell": cell, "by": -1}), place.is_some_and(|place| place > 0)),
+        (Icon::ChevronRight, tl!("Feld nach hinten"), "signcover.moveField", json!({"cell": cell, "by": 1}), place.is_some_and(|place| place < last)),
+        (Icon::Minus, tl!("Feld entfernen"), "signcover.removeField", json!({"cell": cell}), place.is_some() && last > 0),
+    ];
+    for (icon, name, command, params, enabled) in buttons {
+        if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
+            clicked = Some((command, params));
         }
-    });
+    }
     clicked
 }
 
@@ -652,43 +625,88 @@ fn change_fields(app: &mut SlideApp, ui: &Ui, target: Target, command: &str, mut
     }
 }
 
-/// Sizes of the cover: of all fields, or of the heading while that is in use.
-fn cover_look(
-    app: &mut SlideApp,
-    ui: &mut Ui,
-    target: Target,
-    texts: &[Shown],
-    current: (usize, usize),
-    change: &mut serde_json::Value,
-    live: &mut bool,
-) {
-    let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
-    let heading = look.arrangement != SignArrangement::Card;
-    change["heading"] = json!(heading);
-    ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
-    let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
-        let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
-        if let Some(percent) = setting.show(ui, live) {
-            change[key] = json!(percent / 100.0);
-        }
+/// The part of a table the tools act on.
+struct Part {
+    /// The cell its words are typed into.
+    cell: (usize, usize),
+    /// The cells the background colour fills.
+    tile: Vec<(usize, usize)>,
+}
+
+/// The row of a recipe page or the field of a cover the tools act on, kept for the time nothing
+/// in the table is being edited.
+fn current_part(app: &SlideApp, ui: &Ui, target: Target, texts: &[Shown], (rows, columns): (usize, usize), cover: Option<&[(usize, usize)]>) -> Part {
+    if let Some(fields) = cover {
+        let cell = current_field(app, ui, target, fields);
+        ui.ctx().data_mut(|data| data.insert_temp(field_memory(target), cell));
+        return Part { cell, tile: vec![cell] };
+    }
+    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
+    ui.ctx().data_mut(|data| data.insert_temp(row_memory(target), row));
+    let cell = texts.iter().filter_map(|text| text.cell).find(|cell| cell.0 == row).unwrap_or((row, 0));
+    // The picture and the sentence of a row are one tile.
+    Part { cell, tile: (0..columns).map(|column| (row, column)).collect() }
+}
+
+/// Outline on the slide the part of table `target` that the tools act on. Selected cells are marked already.
+fn mark_part(app: &SlideApp, ui: &Ui, space: &CanvasSpace, target: Target, part: &Part) {
+    let marked = || {
+        let st = app.session.active().filter(|st| st.selection.cells.is_none())?;
+        let ShapeKind::Table(table) = &st.shape(target.shape)?.kind else { return None };
+        let transform = shape_transform(st.shapes(), target.shape, Affine::IDENTITY, 0)?;
+        let heights = deckcraft_engine::cmd::table_drawn_heights(&st.doc, &st.selection, table);
+        let cells = deckcraft_render::table_cell_rects(table, &heights).into_iter().filter(|(r, c, _)| part.tile.contains(&(*r, *c)));
+        let rect = cells.map(|(.., rect)| rect).reduce(|all, rect| all.union(rect))?;
+        Some(Turned::new(rect, transform, space))
     };
-    ui.horizontal(|ui| {
-        percent(ui, "pictureScale", Icon::Picture, "Bildgröße", look.picture_scale, 25.0, 10.0);
-        if !heading {
-            percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
+    if let Some(turned) = marked() {
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(space.view.rect));
+        turned.frame(&painter, egui::Color32::TRANSPARENT, egui::Stroke::new(2.5, ui.visuals().selection.stroke.color));
+    }
+}
+
+/// What a click in the first row of the tools changed.
+#[derive(Default)]
+struct Header {
+    framed: Option<bool>,
+    to_text: bool,
+}
+
+/// The first row of the tools. Every sign object has the same buttons in the same places; a table
+/// (`part`), whose lines are always there, has their colour in the place of the frame.
+fn header(app: &mut SlideApp, ui: &mut Ui, target: Target, framed: bool, part: Option<&Part>) -> Header {
+    let mut done = Header::default();
+    let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let edit = if part.is_some() { tl!("Text bearbeiten") } else { tl!("Gebärdentext bearbeiten") };
+        if IconButton::new(Icon::Pencil.id()).label(edit).show(ui).clicked() {
+            match part {
+                Some(part) => drop(app.run("text.edit", address(target, Some(part.cell)))),
+                None => app.open_dialog("signText", json!({"shapeId": target.shape})),
+            }
         }
-    });
-    let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-    let setting =
-        Setting { icon: Icon::FontGrow, label: "Schriftgröße", value: size, range: 1.0..=4000.0, step: 1.0, drag: 0.25, unit: UnitKind::Points };
-    ui.horizontal(|ui| {
-        if let Some(size) = setting.show(ui, live) {
-            change["size"] = json!(size);
+        if part.is_some() {
+            sign_frame_color(app, ui, target.shape);
+        } else if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(framed).show(ui).clicked() {
+            done.framed = Some(!framed);
         }
-        ui.spacing_mut().item_spacing.x = 0.0;
-        sign_frame_color(app, ui, target.shape);
-        reset_rotation(app, ui, target);
+        ui.add(egui::Separator::default().spacing(8.0));
+        super::sign_presets::button(app, ui, target.shape);
+        if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
+            app.open_dialog("signExceptions", json!({}));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if part.is_some() {
+                // Only sign text can become normal text; its place stays free.
+                ui.add_space(26.0);
+            } else {
+                done.to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+            }
+            reset_rotation(app, ui, target);
+        });
     });
+    done
 }
 
 /// The buttons that move the object one layer up or down among the objects of the slide.
@@ -1001,60 +1019,45 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         data.insert_temp(anchor_id, (target, frame.min, room, pos));
         pos
     });
+    let part = rows.map(|size| current_part(app, ui, target, &texts, size, cover.as_deref()));
+    if let Some(part) = &part {
+        mark_part(app, ui, space, target, part);
+    }
+    // The sizes shown are those of the heading while that is in use, else of all fields.
+    let used = part.as_ref().filter(|_| cover.is_some()).and_then(|part| texts.iter().find(|text| text.cell == Some(part.cell)));
+    let look = used.map_or(look, |text| text.sign.clone());
+    let heading = look.arrangement == SignArrangement::Behind;
     let mut to_text = false;
     let mut live = false;
     let mut font_size = None;
     let mut row_change = None;
     let mut field_change = None;
-    let mut cover_change = json!({"id": target.shape});
-    let mut cover_cell = None;
     let tools =
         egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                if let Some(cover) = &cover {
-                    let current = current_field(app, ui, target, cover);
-                    cover_cell = Some(current);
-                    field_change = field_tools(ui, cover, current);
-                    ui.separator();
-                    sign_text_tools(app, ui, TOOLS_WIDTH, &tile_paint(app, target, vec![current]), |app, ui| layer_buttons(app, ui, target));
-                    cover_look(app, ui, target, &texts, current, &mut cover_change, &mut live);
-                    return;
+                let done = header(app, ui, target, look.framed, part.as_ref());
+                to_text = done.to_text;
+                if let Some(framed) = done.framed {
+                    change["framed"] = json!(framed);
                 }
-                let paint = if let Some((rows, columns)) = rows {
-                    row_change = row_tools(app, ui, target, rows);
-                    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
-                    // The picture and the sentence of a row are one tile.
-                    tile_paint(app, target, (0..columns).map(|column| (row, column)).collect())
-                } else {
-                    let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
-                    ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
-                            app.open_dialog("signText", json!({"shapeId": target.shape}));
-                        }
-                        if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(look.framed).show(ui).clicked() {
-                            change["framed"] = json!(!look.framed);
-                        }
-                        saved_buttons(app, ui, target);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
-                            reset_rotation(app, ui, target);
-                        });
-                    });
-                    SignPaint::Object(target.shape)
+                let paint = match &part {
+                    Some(part) => tile_paint(app, target, part.tile.clone()),
+                    None => SignPaint::Object(target.shape),
                 };
                 ui.separator();
                 sign_text_tools(app, ui, TOOLS_WIDTH, &paint, |app, ui| layer_buttons(app, ui, target));
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
+                    // The field and four buttons just fit.
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
-                    if rows.is_some() {
-                        // The first row of a table is full, and it has no other settings of its lines.
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        sign_frame_color(app, ui, target.shape);
-                        reset_rotation(app, ui, target);
+                    ui.add_space(2.0);
+                    match (&part, &cover, rows) {
+                        (Some(part), Some(fields), _) => field_change = field_tools(ui, fields, part.cell),
+                        (Some(part), None, Some((rows, _))) => row_change = row_tools(ui, rows).map(|command| (command, part.cell.0)),
+                        _ => {}
                     }
                 });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
@@ -1070,7 +1073,10 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 ui.separator();
                 ui.horizontal(|ui| {
                     percent(ui, "pictureScale", Icon::Picture, "Bildgröße", look.picture_scale, 25.0, 10.0);
-                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
+                    // The signs of a heading stand behind its text.
+                    if !heading {
+                        percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
+                    }
                 });
                 if look.framed {
                     ui.separator();
@@ -1103,22 +1109,22 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
     }
-    if let Some(cell) = cover_cell {
-        ui.ctx().data_mut(|data| data.insert_temp(field_memory(target), cell));
-    }
     if live {
         app.session.begin_live_edit(LIVE);
     }
-    if cover_change.as_object().is_some_and(|p| p.keys().any(|key| key != "id" && key != "heading")) {
-        let _ = app.run("signcover.set", cover_change);
+    if cover.is_some() {
+        change["heading"] = json!(heading);
+        if let Some(size) = font_size.take() {
+            change["size"] = json!(size);
+        }
     }
     if let Some(size) = font_size {
         // The size of the whole object, also while its text is being edited on the slide.
         let _ = app.run("text.exit", json!({}));
         let _ = app.run("format.size", json!({"size": size}));
     }
-    if change.as_object().is_some_and(|p| p.len() > 1) {
-        let _ = app.run("signtext.set", change);
+    if change.as_object().is_some_and(|p| p.keys().any(|key| key != "id" && key != "heading")) {
+        let _ = app.run(if cover.is_some() { "signcover.set" } else { "signtext.set" }, change);
     }
     if editing {
         // The words now belong to the text editor.

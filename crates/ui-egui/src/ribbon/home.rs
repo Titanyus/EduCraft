@@ -14,7 +14,7 @@ use craft::ui::runtime::commands::{self, CommandRef};
 use craft::ui::runtime::env::{Env, Overrides, Word, with_env};
 use craft::ui::style::DataColor;
 use craft::ui::text::{NumberField, NumberPick, PresetClick};
-use deckcraft_model::{ColorRef, Fill, Line, ShapeId, ShapeKind};
+use deckcraft_model::{ColorRef, Fill, ShapeId, ShapeKind};
 use egui::{Color32, Ui};
 use serde_json::{Value, json};
 
@@ -377,8 +377,11 @@ pub(crate) fn sign_frame_color(app: &mut SlideApp, ui: &mut Ui, id: ShapeId) {
     let shape = app.session.active().and_then(|st| st.shape(id));
     let table = shape.and_then(|shape| if let ShapeKind::Table(table) = &shape.kind { Some(table) } else { None });
     let line = match table {
-        Some(table) => table.rows.iter().flat_map(|row| &row.cells).flat_map(|cell| cell.borders.iter().flatten()).find_map(line_color),
-        None => shape.and_then(|shape| shape.line.as_ref()).and_then(line_color),
+        Some(table) => table.line_color().cloned(),
+        None => shape.and_then(|shape| shape.line.as_ref()).and_then(|line| match &line.fill {
+            Some(Fill::Solid { color }) => Some(color.clone()),
+            _ => None,
+        }),
     };
     let command = if table.is_some() { "signtable.lineColor" } else { "shape.line" };
     let color = line.unwrap_or_else(|| ColorRef::scheme(deckcraft_color::SchemeSlot::Tx1));
@@ -396,11 +399,6 @@ pub(crate) fn sign_frame_color(app: &mut SlideApp, ui: &mut Ui, id: ShapeId) {
     if let Some(Some(color)) = picked.or(take_color_answer(app, KEY)) {
         let _ = app.run(command, json!({"id": id, "color": cref_param(&color)}));
     }
-}
-
-/// The colour of a line that is drawn in one.
-fn line_color(line: &Line) -> Option<ColorRef> {
-    if let Some(Fill::Solid { color }) = &line.fill { Some(color.clone()) } else { None }
 }
 
 fn alignment(ui: &mut Ui, signs: bool) {

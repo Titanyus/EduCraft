@@ -435,6 +435,40 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
 }
 
 #[test]
+fn a_sign_pinned_on_a_recipe_page_serves_the_other_rows_and_the_cover() {
+    let path = std::env::temp_dir().join(format!("educraft-recipe-pins-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [10, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Freude.png"), png).unwrap();
+    let mut s = Session::with_new();
+    s.execute("signtable.create", &json!({"rows": 2})).unwrap();
+    for (row, text) in [(0, "freut"), (1, "gefreut")] {
+        s.execute("text.edit", &json!({"cell": [row, 1]})).unwrap();
+        s.type_text(text).unwrap();
+    }
+    s.execute("text.exit", &json!({})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let signs = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let deckcraft_model::ShapeKind::Table(table) = &st.shape(st.selection.shapes[0]).unwrap().kind else { panic!("a table") };
+        table.sign_cells().map(|(_, sign)| sign.annotations.len()).collect::<Vec<_>>()
+    };
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · freut, keine Gebärde gefunden").click();
+    h.run_steps(3);
+    h.event(Event::Text("freude".into()));
+    h.run_steps(14);
+    h.get_by_role_and_label(Role::Button, "Immer zeigen für „freuen“: Freude").click();
+    h.run_steps(3);
+    assert_eq!(signs(&h), [1, 1]);
+    h.state_mut().run("signcover.create", json!({"heading": "freut"})).unwrap();
+    h.state_mut().run("signtext.refresh", json!({"library": path})).unwrap();
+    std::fs::remove_dir_all(&path).unwrap();
+    assert_eq!(signs(&h)[0], 1);
+}
+
+#[test]
 fn a_pinned_sign_is_kept_for_its_word_and_listed() {
     let path = std::env::temp_dir().join(format!("educraft-pinned-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
@@ -1229,6 +1263,35 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     assert_eq!(table(&h).n_rows(), 2);
 }
 
+/// Whoever learned the tools of one sign object finds the same buttons of the others in the same places.
+#[test]
+fn the_three_sign_objects_have_their_common_tools_in_the_same_places() {
+    let places = |command: &str, params: Value| {
+        let mut s = Session::with_new();
+        s.execute(command, &params).unwrap();
+        s.execute("text.exit", &json!({})).unwrap();
+        let mut h = crate::test_harness::harness(s, Services::default());
+        h.run_steps(4);
+        let edit = if command == "signtext.create" { "Gebärdentext bearbeiten" } else { "Text bearbeiten" };
+        let corner = h.get_by_role_and_label(Role::Button, edit).rect().min;
+        let mut found = Vec::new();
+        for name in ["Presets für Gebärdentext", "Eigene Zuordnungen", "Drehwinkel auf 0° zurücksetzen", "Hintergrundfarbe", "Eine Ebene nach hinten"]
+        {
+            found.push((name, h.get_by_role_and_label(Role::Button, name).rect().min - corner));
+        }
+        for name in ["Schriftgröße", "Wortabstand", "Zeilenabstand", "Bildgröße", "Abstand Bild–Text"] {
+            found.push((name, h.get_by_role_and_label(Role::SpinButton, name).rect().min - corner));
+        }
+        found
+    };
+    let text = places("signtext.create", json!({"text": "Brot", "width": 320, "x": 180, "y": 160}));
+    for command in ["signtable.create", "signcover.create"] {
+        for ((name, at), (_, expected)) in places(command, json!({})).into_iter().zip(&text) {
+            assert!((at - *expected).length() < 1.0, "{command}: {name} at {at:?}, not {expected:?}");
+        }
+    }
+}
+
 #[test]
 fn sign_presets_carry_the_values_to_another_presentation() {
     let mut s = Session::with_new();
@@ -1316,8 +1379,9 @@ fn empty_fields_and_their_hints_turn_with_the_recipe_table() {
         let labels = shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(text) if at_angle(text.angle))).count();
         (frames, labels)
     };
-    // The cover also names its empty heading and the word of every field.
-    for (kind, expected) in [("Rezeptseite", (3, 3)), ("Rezept-Deckblatt", (4, 9))] {
+    // One frame marks the row or field the tools act on. The cover also names its empty heading
+    // and the word of every field.
+    for (kind, expected) in [("Rezeptseite", (3 + 1, 3)), ("Rezept-Deckblatt", (4 + 1, 9))] {
         let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
         h.state_mut().ui.tab = "Gebärden".into();
         h.run_steps(4);
