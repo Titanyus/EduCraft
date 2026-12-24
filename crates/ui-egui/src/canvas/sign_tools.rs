@@ -1048,7 +1048,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     // A table's first row is full of its row buttons.
                     if rows.is_some() {
                         super::sign_presets::button(app, ui, target.shape);
-                        reset_rotation(app, ui, target)
+                        reset_rotation(app, ui, target);
                     } else if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
                         app.open_dialog("signExceptions", json!({}));
                     }
