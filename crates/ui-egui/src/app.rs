@@ -131,7 +131,6 @@ impl SlideApp {
         let (store, report) = craft::settings::SettingsStore::open_with(options);
         // PLAN: assumed DeckSettings { ui: UiState, prefs: Prefs } (shell-w12)
         let saved = store.get().clone().sanitized();
-        let icon_library = crate::panels::icon_library::Library::new(icon_folder, saved.ui.icon_library_folder.as_deref());
         let mut session = Session::default();
         session.prefs = saved.prefs;
         let catalog = catalog::build(&session, 1).map_err(AppError::Catalog)?;
@@ -139,6 +138,8 @@ impl SlideApp {
         let wake = craft::host::Wake::new(move || wake_ctx.request_repaint());
         let intake = intake.or_else(|| Some(craft::platform::open::FileIntake::new(wake.clone()).0));
         let notices = craft::ui::notices::NoticeCenter::new().wake(wake.clone());
+        let icon_library =
+            crate::panels::icon_library::Library::new(icon_folder, saved.ui.icon_library_folder.as_deref(), host.jobs_shared().clone(), wake.clone());
         let squiggles = crate::squiggles::Squiggles::new(host.jobs_shared().clone(), wake.clone());
         #[cfg(not(target_arch = "wasm32"))]
         // PLAN: assumed OpeningJobs::new(Arc<dyn Jobs>, Wake) -> OpeningJobs (shell-w3)

@@ -91,7 +91,13 @@ Die CLI verwendet `signcover.create`, `signcover.addField`, `signcover.removeFie
 
 ## Icon-Bibliothek
 
-Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter aus dem Paket. Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
+Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Liste zeigt alle Pakete mit ihrem Namen und der Zahl ihrer Icons. Ein Klick öffnet ein Paket und zeigt nur dessen Icons. Über **Alle Pakete anzeigen** kommst du zur Liste zurück.
+
+Das Suchfeld über der Paketliste durchsucht alle Pakete auf einmal, in einem geöffneten Paket nur dieses. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter der Icons sowie den Namen des Pakets. Treffer im Namen stehen oben. Eine Liste zeigt höchstens 500 Icons.
+
+Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
+
+Die Bilder bleiben in den Paketen. Beim Start liest EduCraft im Hintergrund nur Namen und Schlagwörter in einen Katalog, sodass auch Ordner mit vielen Gigabyte wenig Speicher brauchen. Ein Bild wird erst gelesen, wenn es in der Liste sichtbar ist oder eingefügt wird. Liegt neben den Paketen ein Ordner `Previews` mit Dateien wie `1033.wcap-preview`, kommen die kleinen Vorschaubilder von dort. Eingefügt wird immer das Original.
 
 EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden in der Präsentation gespeichert. Der Gebärdenordner für die automatische Wortzuordnung wird separat ausgewählt.
 

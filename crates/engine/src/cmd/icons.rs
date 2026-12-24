@@ -1,4 +1,4 @@
-use crate::icon_library::{Package, Variant};
+use crate::icon_library::{Package, Query, Variant};
 use crate::{Result, Session};
 use serde_json::{Value, json};
 
@@ -13,19 +13,23 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 
 fn package(p: &Value, id: &str) -> Result<Package> {
     let path = str_param(p, "path").ok_or_else(|| bad(id, "missing WCAP path"))?;
-    Package::load(path).map_err(|e| bad(id, e))
+    let package = Package::load(path).map_err(|e| bad(id, e))?;
+    if package.icons.is_empty() {
+        return Err(bad(id, "Das WCAP-Paket enthält keine unterstützten Icons."));
+    }
+    Ok(package)
 }
 
 fn list(_: &mut Session, p: &Value) -> Result<Value> {
-    let query = str_param(p, "query").unwrap_or_default();
+    let query = Query::new(str_param(p, "query").unwrap_or_default());
     let package = package(p, "icons.list")?;
-    let matches: Vec<_> = package.icons.iter().filter(|icon| icon.matches(query)).collect();
+    let matches: Vec<_> = package.icons.iter().filter(|icon| query.rank(icon).is_some()).collect();
     Ok(json!(matches))
 }
 
 fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let command = "icons.insert";
-    let mut package = package(p, command)?;
+    let package = package(p, command)?;
     let icon = str_param(p, "icon").ok_or_else(|| bad(command, "missing icon ID"))?;
     let index = package.icons.iter().position(|entry| entry.id == icon).ok_or_else(|| bad(command, "unknown icon"))?;
     let variant = match p.get("variant") {

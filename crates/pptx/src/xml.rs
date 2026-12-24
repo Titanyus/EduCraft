@@ -76,6 +76,17 @@ impl El {
         })
     }
 
+    /// The text directly inside this element.
+    pub fn text(&self) -> String {
+        self.children
+            .iter()
+            .filter_map(|n| match n {
+                Node::El(_) => None,
+                Node::Text(t) => Some(t.as_str()),
+            })
+            .collect()
+    }
+
     pub fn child(&self, local: &str) -> Option<&El> {
         self.elements().find(|e| e.local() == local)
     }
