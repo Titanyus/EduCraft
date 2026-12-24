@@ -93,17 +93,19 @@ Die CLI verwendet `signcover.create`, `signcover.addField`, `signcover.removeFie
 
 ## Icon-Bibliothek
 
-Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Dort kannst du WCAP-Pakete und eigene Bilddateien hinzufügen. Die Liste zeigt alle Pakete mit ihrem Namen und der Zahl ihrer Icons. Ein Klick öffnet ein Paket und zeigt nur dessen Icons. Über **Alle Pakete anzeigen** kommst du zur Liste zurück.
+Öffne in der Desktop-App **Gebärden → Icon-Bibliothek**. Sie zeigt die Icons aller Pakete als Raster. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
 
-Das Suchfeld über der Paketliste durchsucht alle Pakete auf einmal, in einem geöffneten Paket nur dieses. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter der Icons sowie den Namen des Pakets. Treffer im Namen stehen oben. Eine Liste zeigt höchstens 500 Icons.
+Das Suchfeld durchsucht alle Pakete auf einmal, bei einem gewählten Paket nur dieses. Die Suche verwendet Namen, Kategorien, Beschreibungen und Schlagwörter der Icons sowie den Namen des Pakets. Treffer im Namen stehen oben. Das Raster zeigt höchstens 500 Icons.
 
-Wähle bei Bedarf eine Kategorie sowie die farbige, schwarz-weiße oder Umrissvariante aus. Ein Klick auf ein Icon fügt es als Bild auf der aktuellen Folie ein.
+In der Zeile darunter wählst du ein Paket und eine Kategorie. Die Paketliste hat ein eigenes Suchfeld und nennt die Zahl der Icons, eigene Bilder stehen als **Eigene Bilder** oben. Die drei Symbole daneben zeigen nur farbige, schwarz-weiße oder Umrissbilder. Ein zweiter Klick zeigt wieder alle.
+
+Über **+** fügst du ein Icon-Paket (WCAP) oder eigene Bilder hinzu. Hinter den drei Punkten stehen **Neu einlesen**, **Ordnerpfad kopieren**, **Gewähltes Paket entfernen** für selbst hinzugefügte Pakete, Hinweise zu Paketen ohne Icons und der Weg zum Ordner in den Einstellungen. Ein eigenes Bild entfernst du über einen Rechtsklick aus der Bibliothek.
 
 Die Bilder bleiben in den Paketen. Beim Start liest EduCraft im Hintergrund nur Namen und Schlagwörter in einen Katalog, sodass auch Ordner mit vielen Gigabyte wenig Speicher brauchen. Ein Bild wird erst gelesen, wenn es in der Liste sichtbar ist oder eingefügt wird. Liegt neben den Paketen ein Ordner `Previews` mit Dateien wie `1033.wcap-preview`, kommen die kleinen Vorschaubilder von dort. Eingefügt wird immer das Original.
 
 EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden in der Präsentation gespeichert. Der Gebärdenordner für die automatische Wortzuordnung wird separat ausgewählt.
 
-Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Ordner neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Bibliotheksordner wählen…** kannst du stattdessen einen bestehenden Ordner auswählen. Beides findest du auch in den Einstellungen unter **Verzeichnisse → Icons**.
+Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad hinter den drei Punkten angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Einen anderen Ordner wählst du in den Einstellungen unter **Verzeichnisse → Icons**.
 
 ## Gemeinsamer EduCraft-Ordner
 

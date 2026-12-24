@@ -497,6 +497,25 @@ fn draw_insert_to_design(p: &Pen, icon: Icon) -> bool {
                 p.circle((knob, y), 2.4, color, N);
             }
         }
+        I::VariantColor => {
+            for (center, color) in [((8.0, 9.0), R), ((16.0, 9.0), B), ((12.0, 15.5), Y)] {
+                p.dot(center, 5.0, color);
+            }
+        }
+        I::VariantBlackWhite => {
+            p.poly(&arc_pts((12.0, 12.0), 9.0, 9.0, -90.0, 90.0), K, N);
+            p.circle((12.0, 12.0), 9.0, N, K);
+        }
+        I::VariantOutline => p.circle((12.0, 12.0), 9.0, N, K),
+        I::IconPackage => {
+            p.rshape(&[(12.0, 2.5), (20.5, 7.0), (20.5, 17.0), (12.0, 21.5), (3.5, 17.0), (3.5, 7.0)], 0.8, t(O), K);
+            p.line(&[(3.5, 7.0), (12.0, 11.5), (20.5, 7.0)], K);
+            p.seg((12.0, 11.5), (12.0, 21.5), K);
+        }
+        I::Refresh => {
+            p.arc_arrow((12.0, 12.0), 8.5, 200.0, 340.0, K);
+            p.arc_arrow((12.0, 12.0), 8.5, 20.0, 160.0, K);
+        }
         I::SignExceptions => {
             for y in [5.0, 12.0, 19.0] {
                 p.seg((2.0, y), (10.0, y), K);

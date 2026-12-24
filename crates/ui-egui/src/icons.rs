@@ -169,6 +169,16 @@ icons! {
     SignFrame => "sign-frame",
     /// Three sliders: saved values of sign text.
     SignPreset => "sign-preset",
+    /// Three overlapping colour dots: coloured pictures.
+    VariantColor => "variant-color",
+    /// A half-filled circle: black and white pictures.
+    VariantBlackWhite => "variant-black-white",
+    /// An empty circle: outline pictures.
+    VariantOutline => "variant-outline",
+    /// A closed box: a package of icons.
+    IconPackage => "icon-package",
+    /// Two arrows in a circle: read again.
+    Refresh => "refresh",
     /// Words in a list, each with its sign picture.
     SignExceptions => "sign-exceptions",
     CornerRadius => "corner-radius",

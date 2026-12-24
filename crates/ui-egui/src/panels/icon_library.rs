@@ -7,28 +7,38 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use craft::behavior::keyed;
+use craft::behavior::{IconId, keyed};
 use craft::host::queue::{JobQueue, Priority};
 use craft::host::{Jobs, PickId, PickRequest, Picked, Wake};
-use craft::ui::buttons::Button;
-use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, Sizing};
+use craft::ui::buttons::IconButton;
+use craft::ui::contract::{
+    ActivateOn, Bind, CollectionEvent, Entry, PopupKind, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, Trigger,
+};
 use craft::ui::display::{Shade, Text};
-use craft::ui::list::{List, ListRow, RowEvent, ThumbSize, TrailingFace, TrailingPart};
+use craft::ui::list::{ThumbAspect, ThumbPoints, ThumbSize};
+use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::pickers::Select;
 use craft::ui::primitives::{
     ContentPainterCx, LoadFailure, LoadedPicture, Revision, ThumbPaint, ThumbRender, ThumbRequest, ThumbSource, ThumbnailOptions, Thumbnails,
 };
 use craft::ui::style::DataColor;
 use craft::ui::text::TextField;
+use craft::ui::tile_grid::{CaptionPlace, ColumnRule, PictureEdge, Tile, TileGrid};
 use deckcraft_engine::icon_library::{self, Icon, Package, Query, Variant};
-use egui::{ComboBox, Rect, Ui};
+use egui::{Rect, Ui, Vec2};
 use serde_json::json;
 
 use crate::SlideApp;
+use crate::icons::Icon as Symbol;
 
 /// How many packages and pictures from outside the library folder can be added.
 const MAX_SOURCES: usize = 1024;
 /// How many icons one list shows: a longer one makes every frame slow, and the best matches come first.
 const MAX_SHOWN: usize = 500;
+/// The least width of a tile in points: four fit beside each other in the pane as it opens.
+const TILE: u16 = 56;
+/// The side of an icon button in points, which is also the height of a row.
+const BUTTON: f32 = 24.0;
 
 enum Content {
     Package(Package),
@@ -87,7 +97,7 @@ impl Place {
 }
 
 /// An icon in one variant: its source, its index there and the variant.
-type Tile = (usize, usize, Variant);
+type TileKey = (usize, usize, Variant);
 
 #[derive(Clone, Default, PartialEq)]
 struct Filter {
@@ -102,7 +112,7 @@ struct Filter {
 #[derive(Default)]
 struct Found {
     filter: Filter,
-    tiles: Vec<Tile>,
+    tiles: Vec<TileKey>,
     categories: BTreeSet<String>,
 }
 
@@ -138,12 +148,12 @@ struct IconThumbs<'a> {
     sources: &'a [Source],
 }
 
-impl ThumbSource<Tile> for IconThumbs<'_> {
-    fn revision(&self, _: &Tile, _: &ThumbRequest) -> Revision {
+impl ThumbSource<TileKey> for IconThumbs<'_> {
+    fn revision(&self, _: &TileKey, _: &ThumbRequest) -> Revision {
         Revision::of(&self.catalog)
     }
 
-    fn render(&self, &(source, index, variant): &Tile, _: &ThumbRequest) -> ThumbRender {
+    fn render(&self, &(source, index, variant): &TileKey, _: &ThumbRequest) -> ThumbRender {
         let Some(source) = self.sources.get(source) else { return ThumbRender::Blank };
         let Some(entry) = source.icons().get(index).and_then(|icon| icon.variants.get(&variant)).cloned() else { return ThumbRender::Blank };
         let package = source.package().map(|_| source.path.clone());
@@ -162,18 +172,11 @@ impl ThumbSource<Tile> for IconThumbs<'_> {
     }
 }
 
-fn paint(cx: &ContentPainterCx<'_>, rect: Rect, tile: Tile, thumbs: &Thumbnails<Tile>, source: &IconThumbs<'_>) {
+fn paint(cx: &ContentPainterCx<'_>, rect: Rect, tile: TileKey, thumbs: &Thumbnails<TileKey>, source: &IconThumbs<'_>) {
     let request = ThumbRequest::for_cell(rect.width().max(rect.height()), cx.pixels_per_point());
     let state = thumbs.state(cx.painter.ctx(), source, &tile, &request, Priority::VISIBLE);
     // Outline pictures are black on transparent: they need the slide's paper in every theme.
     thumbs.paint(cx, rect, &state, &ThumbPaint::default().paper(DataColor::new(egui::Color32::WHITE)));
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PickKind {
-    Folder,
-    Package,
-    Images,
 }
 
 pub(crate) struct Library {
@@ -191,7 +194,7 @@ pub(crate) struct Library {
     category: Option<String>,
     variant: Option<Variant>,
     place: Option<Place>,
-    pick: Option<(PickId, PickKind)>,
+    pick: Option<PickId>,
 }
 
 impl Library {
@@ -329,20 +332,9 @@ fn load(path: &str) -> Result<Content, String> {
 impl SlideApp {
     pub(crate) fn take_icon_library_answer(&mut self) {
         let files = self.host.files();
-        let Some((id, kind)) = self.icon_library.pick else { return };
+        let Some(id) = self.icon_library.pick else { return };
         let Some(answer) = files.take_answer(id) else { return };
         self.icon_library.pick = None;
-        if kind == PickKind::Folder
-            && let Some(path) = answer.first_path()
-        {
-            if let Some(path) = path.to_str() {
-                self.ui.icon_library_folder = Some(path.to_owned());
-                self.icon_library.scan_folder(Some(path));
-            } else {
-                self.set_status(tl!("Der Ordnerpfad muss Unicode unterstützen."));
-            }
-            return;
-        }
         match answer {
             Picked::Paths(paths) => {
                 let mut error = None;
@@ -393,21 +385,21 @@ pub(crate) fn folder_pick_request(current: Option<&Path>) -> PickRequest {
     }
 }
 
-fn start_pick(app: &mut SlideApp, kind: PickKind) {
+fn start_pick(app: &mut SlideApp, request: PickRequest) {
     if app.icon_library.pick.is_some() {
         return;
     }
     let folder = app.icon_library.folder(app.ui.icon_library_folder.as_deref()).filter(|path| path.is_dir());
-    let request = match kind {
-        PickKind::Folder => folder_pick_request(folder),
-        PickKind::Package => PickRequest::open("iconPackage").filter("WCAP", &["wcap"]),
-        PickKind::Images => PickRequest::open_many("iconImages").filter(tl!("Bilder"), &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]),
-    };
     let request = match folder {
         Some(folder) => request.directory(folder),
         None => request,
     };
-    app.icon_library.pick = Some((app.host.files().pick(request), kind));
+    app.icon_library.pick = Some(app.host.files().pick(request));
+}
+
+/// The room an icon button takes in a row, with the gap before it.
+fn button_room(ui: &Ui) -> f32 {
+    BUTTON + ui.spacing().item_spacing.x
 }
 
 pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
@@ -417,166 +409,212 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     app.ui.icon_library_sources.truncate(MAX_SOURCES);
     app.icon_library.refresh(&app.ui.icon_library_sources);
-    ui.horizontal_wrapped(|ui| {
-        if ui.button(tl!("WCAP importieren…")).clicked() {
-            start_pick(app, PickKind::Package);
-        }
-        if ui.button(tl!("Bilder hinzufügen…")).clicked() {
-            start_pick(app, PickKind::Images);
-        }
-        if ui.button(tl!("Bibliotheksordner wählen…")).clicked() {
-            start_pick(app, PickKind::Folder);
-        }
-        if app.icon_library.folder(app.ui.icon_library_folder.as_deref()).is_some() && ui.button(tl!("Ordner neu einlesen")).clicked() {
-            app.icon_library.scan_folder(app.ui.icon_library_folder.as_deref());
-        }
-    });
-    if let Some(folder) = app.icon_library.folder(app.ui.icon_library_folder.as_deref()) {
-        ui.horizontal_wrapped(|ui| {
-            let path = folder.to_string_lossy();
-            ui.label(path.as_ref());
-            if ui.button(tl!("Ordnerpfad kopieren")).clicked() {
-                ui.ctx().copy_text(path.into_owned());
-            }
+    ui.horizontal(|ui| {
+        let library = &mut app.icon_library;
+        let hint = if library.place.is_some() { tl!("In diesem Paket suchen") } else { tl!("In allen Paketen suchen") };
+        let width = ui.available_width() - 2.0 * button_room(ui);
+        ui.allocate_ui(Vec2::new(width, BUTTON), |ui| {
+            TextField::search(hint, Bind::bound(&mut library.query))
+                .id_salt("iconLibrary.search")
+                .placeholder(hint)
+                .sizing(Sizing::FillWidth)
+                .show(ui);
         });
-    }
+        add_menu(app, ui);
+        manage_menu(app, ui);
+    });
     if let Some(error) = &app.icon_library.folder_error {
         ui.label(format!("{} {error}", tl!("Der Bibliotheksordner konnte nicht eingelesen werden.")));
     }
     let library = &mut app.icon_library;
     if library.is_reading() {
         Text::new(tl!("Icon-Pakete werden eingelesen…")).shade(Shade::Muted).show(ui);
-    } else if library.sources.is_empty() {
-        ui.label(tl!("Importiere ein Icon-Paket oder füge eigene Bilder hinzu."));
+    } else if library.sources.iter().all(|source| source.icons().is_empty()) {
+        ui.label(tl!("Füge über das Pluszeichen ein Icon-Paket oder eigene Bilder hinzu."));
     }
     if library.sources.is_empty() {
         return;
     }
-    let hint = if library.place.is_some() { tl!("In diesem Paket suchen") } else { tl!("In allen Paketen suchen") };
-    TextField::search(hint, Bind::bound(&mut library.query)).id_salt("iconLibrary.search").placeholder(hint).sizing(Sizing::FillWidth).show(ui);
-    if library.place.is_none() && Query::new(&library.query).is_empty() {
-        packages(library, &mut app.ui.icon_library_sources, ui);
-    } else {
-        icons(app, ui);
-    }
+    library.find();
+    filters(library, ui);
+    library.find();
+    icons(app, ui);
 }
 
-/// The list of all packages. A click opens one.
-fn packages(library: &mut Library, own_sources: &mut Vec<String>, ui: &mut Ui) {
-    let own_images = library.sources.iter().filter(|source| Place::OwnImages.holds(source)).count();
-    let own = (own_images > 0).then(|| (Place::OwnImages, tl!("Eigene Bilder").to_owned(), own_images));
-    let mut rows: Vec<_> = library
+/// The menu behind the plus: what can be added to the library.
+fn add_menu(app: &mut SlideApp, ui: &mut Ui) {
+    let name = tl!("Hinzufügen");
+    let button = IconButton::new(Symbol::Plus.id()).label(name).popup(PopupKind::Menu).show(ui);
+    Menu::new(name).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+        if MenuItem::new(tl!("Icon-Paket…")).icon(Symbol::IconPackage.id()).show(ui).ran {
+            start_pick(app, PickRequest::open("iconPackage").filter("WCAP", &["wcap"]));
+        }
+        if MenuItem::new(tl!("Eigene Bilder…")).icon(Symbol::Picture.id()).show(ui).ran {
+            let types = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
+            start_pick(app, PickRequest::open_many("iconImages").filter(tl!("Bilder"), &types));
+        }
+    });
+}
+
+/// The menu behind the three dots: what is needed only now and then.
+fn manage_menu(app: &mut SlideApp, ui: &mut Ui) {
+    let name = tl!("Bibliothek verwalten");
+    let button = IconButton::new(Symbol::More.id()).label(name).popup(PopupKind::Menu).show(ui);
+    Menu::new(name).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+        let folder = app.icon_library.folder(app.ui.icon_library_folder.as_deref()).map(|path| path.to_string_lossy().into_owned());
+        let mut settings = MenuItem::new(tl!("Ordner in den Einstellungen ändern…")).icon(Symbol::Folder.id());
+        if let Some(folder) = &folder {
+            settings = settings.detail(folder.clone());
+        }
+        if settings.show(ui).ran {
+            app.open_dialog("preferences", json!({"page": crate::dialogs::preferences::FOLDERS_PAGE}));
+        }
+        if MenuItem::new(tl!("Neu einlesen")).icon(Symbol::Refresh.id()).enabled(folder.is_some()).show(ui).ran {
+            app.icon_library.scan_folder(app.ui.icon_library_folder.as_deref());
+        }
+        if MenuItem::new(tl!("Ordnerpfad kopieren")).icon(Symbol::Copy.id()).enabled(folder.is_some()).show(ui).ran {
+            ui.ctx().copy_text(folder.unwrap_or_default());
+        }
+        // A package of the folder leaves the library with its file; only one added by hand can be taken out here.
+        let own = match &app.icon_library.place {
+            Some(Place::Package(path)) if app.ui.icon_library_sources.contains(path) => Some(path.clone()),
+            _ => None,
+        };
+        if MenuItem::new(tl!("Gewähltes Paket entfernen")).icon(IconId::new("trash")).enabled(own.is_some()).show(ui).ran
+            && let Some(own) = own
+        {
+            app.ui.icon_library_sources.retain(|path| *path != own);
+        }
+        notices(&app.icon_library.sources, &mut app.ui.icon_library_sources, ui);
+    });
+}
+
+/// A submenu with the packages that show no icons, and why. One that was added by hand can be removed there.
+fn notices(sources: &[Source], own_sources: &mut Vec<String>, ui: &mut Ui) {
+    let failed: Vec<_> = sources.iter().filter_map(|source| Some((&source.path, source.content.as_ref().err()?))).collect();
+    let empty: Vec<_> =
+        sources.iter().filter_map(|source| Some((&source.path, source.package()?))).filter(|(_, package)| package.icons.is_empty()).collect();
+    let count = failed.len() + empty.len();
+    if count == 0 {
+        return;
+    }
+    let label = crate::i18n::fmt(tl!("Hinweise zu Paketen ({count})"), &[("count", &count.to_string())]);
+    Menu::submenu_row(ui, label, |ui, _| {
+        let mut row = |ui: &mut Ui, path: &String, name: &str, detail: &str| {
+            let own = own_sources.contains(path);
+            let label = if own { crate::i18n::fmt(tl!("{name} entfernen"), &[("name", name)]) } else { name.to_owned() };
+            if ui.push_id(path, |ui| MenuItem::new(label.replace('&', "&&")).detail(detail.to_owned()).enabled(own).show(ui).ran).inner {
+                own_sources.retain(|existing| existing != path);
+            }
+        };
+        for (path, error) in &failed {
+            row(ui, path, &file_name(path), error);
+        }
+        for (path, package) in &empty {
+            row(ui, path, &package.title, tl!("Enthält keine Icons, zum Beispiel nur Schriften oder Geschichten"));
+        }
+    });
+}
+
+/// The row under the search: package, category and look of the icons.
+fn filters(library: &mut Library, ui: &mut Ui) {
+    let mut packages: Vec<_> = library
         .sources
         .iter()
         .filter_map(|source| Some((source, source.package()?)))
         .filter(|(_, package)| !package.icons.is_empty())
-        .map(|(source, package)| (Place::Package(source.path.clone()), package.title.clone(), package.icons.len()))
+        .map(|(source, package)| (Some(Place::Package(source.path.clone())), package.title.clone(), package.icons.len()))
         .collect();
-    rows.sort_by_cached_key(|(_, title, _)| title.to_lowercase());
-    let rows: Vec<_> = own.into_iter().chain(rows).collect();
-    for source in &library.sources {
-        if let Err(error) = &source.content {
-            ui.label(format!("{}: {error}", file_name(&source.path)));
-            if own_sources.contains(&source.path) && ui.push_id(&source.path, |ui| ui.button(tl!("Aus Bibliothek entfernen"))).inner.clicked() {
-                own_sources.retain(|path| *path != source.path);
-            }
-        }
+    packages.sort_by_cached_key(|(_, title, _)| title.to_lowercase());
+    let own = library.sources.iter().filter(|source| Place::OwnImages.holds(source)).count();
+    if own > 0 {
+        packages.insert(0, (Some(Place::OwnImages), tl!("Eigene Bilder").to_owned(), own));
     }
-    let without: Vec<_> =
-        library.sources.iter().filter_map(Source::package).filter(|package| package.icons.is_empty()).map(|package| package.title.as_str()).collect();
-    if !without.is_empty() {
-        let text = crate::i18n::fmt(
-            tl!("Pakete ohne Icons, zum Beispiel mit Schriften oder Geschichten: {count}"),
-            &[("count", &without.len().to_string())],
-        );
-        Text::new(text).shade(Shade::Muted).show(ui).on_hover_text(without.join("\n"));
-    }
-    let source = keyed(&rows, |row| row.0.clone()).with_text(|row| Cow::Borrowed(row.1.as_str()));
-    let shown = List::<Place>::new(tl!("Icon-Pakete"))
-        .select(SelectMode::None)
-        .activate(ActivateOn::Click)
-        .natural_height(true)
-        .sizing(Sizing::Fill)
-        .show_items(ui, &source, &mut |_, item| {
-            let (place, title, count) = &rows[item.at];
-            let row = ListRow::new(title.clone()).trailing(count.to_string());
-            match place {
-                Place::Package(path) => row.tooltip(format!("{title}\n{}", file_name(path))),
-                Place::OwnImages => row,
-            }
-        });
-    for event in shown.events {
-        if let CollectionEvent::Activate(place) = event {
-            library.open(Some(place));
-        }
-    }
-}
+    let total = packages.iter().map(|(.., count)| count).sum();
+    packages.insert(0, (None, tl!("Alle Pakete").to_owned(), total));
+    let entry = |(place, title, _): &(Option<Place>, String, usize)| {
+        let entry = Entry::new(place.clone(), title.clone());
+        if place.is_none() { entry.closed_label(tl!("Paket")) } else { entry }
+    };
+    let places: Vec<_> = packages.iter().map(entry).collect();
+    let mut categories = vec![Entry::new(None, tl!("Alle Kategorien")).closed_label(tl!("Kategorie"))];
+    categories.extend(library.found.categories.iter().map(|name| Entry::new(Some(name.clone()), name.clone())));
 
-/// The icons of the open package, or of all packages that match the search. A click inserts one.
-fn icons(app: &mut SlideApp, ui: &mut Ui) {
-    let library = &mut app.icon_library;
-    if let Some(place) = library.place.clone() {
-        let title = match &place {
-            Place::OwnImages => tl!("Eigene Bilder").to_owned(),
-            Place::Package(path) => {
-                let package = library.sources.iter().find(|source| source.path == *path).and_then(Source::package);
-                package.map_or_else(|| file_name(path), |package| package.title.clone())
-            }
-        };
-        if Button::new(tl!("Alle Pakete anzeigen")).show(ui).clicked() {
-            library.open(None);
-            library.query.clear();
-            return;
-        }
-        ui.strong(title);
-        if let Place::Package(path) = &place
-            && app.ui.icon_library_sources.contains(path)
-            && ui.button(tl!("Aus Bibliothek entfernen")).clicked()
-        {
-            app.ui.icon_library_sources.retain(|existing| existing != path);
-            library.open(None);
-            return;
-        }
-    }
-    library.find();
-    if library.found.categories.len() > 1 || library.category.is_some() {
-        ComboBox::from_label(tl!("Kategorie")).selected_text(library.category.as_deref().unwrap_or(tl!("Alle Kategorien"))).show_ui(ui, |ui| {
-            ui.selectable_value(&mut library.category, None, tl!("Alle Kategorien"));
-            for name in &library.found.categories {
-                ui.selectable_value(&mut library.category, Some(name.clone()), name);
-            }
+    ui.horizontal(|ui| {
+        let size = Vec2::new((ui.available_width() - 3.0 * button_room(ui) - ui.spacing().item_spacing.x) / 2.0, BUTTON);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let list_width = ui.available_width();
+        let place = ui.allocate_ui_with_layout(size, layout, |ui| {
+            Select::new(tl!("Paket"), Bind::given(library.place.clone()), &places)
+                .searchable()
+                .search_label(tl!("Paket suchen"))
+                .list_width(list_width)
+                .decorate(|place, row| match packages.iter().find(|(existing, ..)| existing == place) {
+                    Some((.., count)) => row.trailing(count.to_string()),
+                    None => row,
+                })
+                .sizing(Sizing::FillWidth)
+                .show(ui)
         });
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut library.variant, None, tl!("Alle Varianten"));
-        for variant in [Variant::Color, Variant::BlackWhite, Variant::Outline, Variant::Original] {
-            ui.selectable_value(&mut library.variant, Some(variant), variant_name(variant));
+        if let Some(place) = place.inner.events.committed() {
+            library.open(place.clone());
+        }
+        let category = ui.allocate_ui_with_layout(size, layout, |ui| {
+            Select::new(tl!("Kategorie"), Bind::given(library.category.clone()), &categories)
+                .searchable()
+                .search_label(tl!("Kategorie suchen"))
+                .list_width(list_width)
+                .enabled(categories.len() > 2 || library.category.is_some())
+                .sizing(Sizing::FillWidth)
+                .show(ui)
+        });
+        if let Some(category) = category.inner.events.committed() {
+            library.category.clone_from(category);
+        }
+        for (variant, symbol) in
+            [(Variant::Color, Symbol::VariantColor), (Variant::BlackWhite, Symbol::VariantBlackWhite), (Variant::Outline, Symbol::VariantOutline)]
+        {
+            let on = library.variant == Some(variant);
+            if IconButton::new(symbol.id()).label(variant_name(variant)).selected(on).show(ui).clicked() {
+                library.variant = (!on).then_some(variant);
+            }
         }
     });
-    library.find();
+    ui.separator();
+}
+
+/// The icons the filters leave. A click inserts one.
+fn icons(app: &mut SlideApp, ui: &mut Ui) {
+    let library = &app.icon_library;
     let (tiles, sources) = (&library.found.tiles, &library.sources);
     if tiles.is_empty() {
-        ui.label(tl!("Keine passenden Icons gefunden."));
+        if sources.iter().any(|source| !source.icons().is_empty()) {
+            ui.label(tl!("Keine passenden Icons gefunden."));
+        }
         return;
     }
-    Text::new(crate::i18n::fmt(tl!("Gefundene Icons: {count}"), &[("count", &tiles.len().to_string())])).shade(Shade::Muted).show(ui);
     let tiles = if tiles.len() > MAX_SHOWN {
-        let text = tl!("Angezeigt werden die ersten {count}. Mit weiteren Suchwörtern findest du die übrigen.");
-        Text::new(crate::i18n::fmt(text, &[("count", &MAX_SHOWN.to_string())])).shade(Shade::Muted).show(ui);
+        let text = tl!("Die ersten {shown} von {count} Icons. Mit einem Suchwort findest du die übrigen.");
+        let text = crate::i18n::fmt(text, &[("shown", &MAX_SHOWN.to_string()), ("count", &tiles.len().to_string())]);
+        Text::new(text).shade(Shade::Muted).show(ui);
         &tiles[..MAX_SHOWN]
     } else {
         tiles.as_slice()
     };
+    if library.place == Some(Place::OwnImages) {
+        Text::new(tl!("Rechtsklick auf ein Bild: aus der Bibliothek entfernen.")).shade(Shade::Muted).show(ui);
+    }
 
-    const REMOVE: TrailingPart = TrailingPart::new(0);
     let thumbs = Thumbnails::in_context(ui.ctx(), "educraft.icons", ThumbnailOptions::new());
     let pictures = IconThumbs { catalog: library.shown, sources };
-    let everywhere = library.place.is_none();
     let source = keyed(tiles, |tile| *tile).with_text(|&(source, icon, _)| Cow::Owned(sources[source].icons()[icon].name.clone()));
-    let shown = List::<Tile>::new(tl!("Icons"))
+    let shown = TileGrid::<TileKey>::new(tl!("Icons"))
+        .column_rule(ColumnRule::FillRow)
+        .thumb_size(ThumbSize::Custom(ThumbPoints::new(TILE)))
+        .caption(CaptionPlace::Below)
+        .picture_edge(PictureEdge::Framed)
         .select(SelectMode::None)
         .activate(ActivateOn::Click)
-        .natural_height(true)
         .sizing(Sizing::Fill)
         .show_items(ui, &source, &mut |&tile, _| {
             let (source, icon, variant) = tile;
@@ -585,25 +623,22 @@ fn icons(app: &mut SlideApp, ui: &mut Ui) {
             let info = [icon.name.as_str(), title, &icon.category, variant_name(variant), &icon.description];
             let info: Vec<_> = info.into_iter().filter(|line| !line.is_empty()).collect();
             let (thumbs, pictures) = (&thumbs, &pictures);
-            let mut row = ListRow::new(icon.name.clone())
-                .tooltip(info.join("\n"))
-                .thumb(ThumbSize::Large, move |cx, rect| paint(cx, rect, tile, thumbs, pictures));
-            if everywhere && !title.is_empty() {
-                row = row.optional(title.to_owned());
-            }
-            if library.place == Some(Place::OwnImages) {
-                row = row.trailing_part(REMOVE, TrailingFace::Strong(tl!("Entfernen").into()), tl!("Aus Bibliothek entfernen"));
-            }
-            row
+            Tile::new(icon.name.clone()).tooltip(info.join("\n")).thumb(ThumbAspect::SQUARE, move |cx, rect| paint(cx, rect, tile, thumbs, pictures))
         });
-    let mut result = None;
-    for event in shown.events {
-        match event {
-            CollectionEvent::Activate((source, icon, variant)) => result = Some(sources[source].image(icon, variant)),
-            CollectionEvent::Item((source, ..), RowEvent::Trailing { part: REMOVE, .. }) => {
-                app.ui.icon_library_sources.retain(|path| *path != sources[source].path);
+    if let Some(request) = &shown.response.menu
+        && let Some(source) = sources.get(request.key.0)
+        && Place::OwnImages.holds(source)
+    {
+        Menu::context(tl!("Eigenes Bild"), &shown.response.response).show(ui, |ui, _| {
+            if MenuItem::new(tl!("Aus Bibliothek entfernen")).icon(IconId::new("trash")).show(ui).ran {
+                app.ui.icon_library_sources.retain(|path| *path != source.path);
             }
-            _ => {}
+        });
+    }
+    let mut result = None;
+    for event in shown.response.events {
+        if let CollectionEvent::Activate((source, icon, variant)) = event {
+            result = Some(sources[source].image(icon, variant));
         }
     }
     drop(source);
@@ -673,26 +708,41 @@ mod tests {
             archive.finish()?;
         }
         let mut h = harness_for(&folder.0);
-        let row = |h: &egui_kittest::Harness<'static, SlideApp>, name: &str| h.query_by_role_and_label(Role::ListItem, name).is_some();
-        assert!(row(&h, "Wald") && row(&h, "Garten"));
-        assert!(!row(&h, "Schriften"), "a package without icons is not on offer");
-        assert!(!row(&h, "Igel"), "no icons before a package is chosen");
+        let icon = |h: &egui_kittest::Harness<'static, SlideApp>, name: &str| h.query_by_role_and_label(Role::ListItem, name).is_some();
+        assert!(icon(&h, "Igel") && icon(&h, "Rose"), "all packages show together");
+        let window = h.ctx.content_rect();
+        for name in ["Bibliothek verwalten", "Umriss"] {
+            assert!(window.contains_rect(h.get_by_label(name).rect()), "{name} fits in the pane as it opens");
+        }
 
-        h.get_by_role_and_label(Role::ListItem, "Wald").click();
+        h.get_by_role_and_label(Role::ComboBox, "Paket").click();
         h.run_steps(3);
-        assert!(row(&h, "Igel") && row(&h, "Eiche") && !row(&h, "Rose"));
+        assert!(h.query_by_role_and_label(Role::ListBoxOption, "Schriften").is_none(), "a package without icons is not on offer");
+        h.get_by_role_and_label(Role::ListBoxOption, "Wald").click();
+        h.run_steps(5);
+        assert!(icon(&h, "Igel") && icon(&h, "Eiche") && !icon(&h, "Rose"));
         let shapes = |h: &egui_kittest::Harness<'static, SlideApp>| h.state().session.active().map(|doc| doc.shapes().len());
         let before = shapes(&h);
         h.get_by_role_and_label(Role::ListItem, "Igel").click();
         h.run_steps(3);
         assert!(shapes(&h) > before, "a click inserts the picture");
 
-        h.get_by_label("Alle Pakete anzeigen").click();
-        h.run_steps(3);
-        assert!(row(&h, "Garten"));
+        h.state_mut().icon_library.open(None);
         h.state_mut().icon_library.query = "igel".into();
         h.run_steps(3);
-        assert!(row(&h, "Igel") && row(&h, "Igelhaus") && !row(&h, "Rose"));
+        assert!(icon(&h, "Igel") && icon(&h, "Igelhaus") && !icon(&h, "Rose"));
+
+        // The packages hold coloured pictures only; a second click on the filter shows them again.
+        h.get_by_label("Umriss").click();
+        h.run_steps(3);
+        assert!(!icon(&h, "Igel"));
+        h.get_by_label("Umriss").click();
+        h.run_steps(3);
+        assert!(icon(&h, "Igel"));
+
+        h.get_by_label("Bibliothek verwalten").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Hinweise zu Paketen (1)").is_some(), "the package without icons is named there");
         Ok(())
     }
 
@@ -713,6 +763,30 @@ mod tests {
         std::fs::remove_file(folder.0.join("New collection.WCAP"))?;
         restarted.scan_folder(Some(path));
         assert!(restarted.folder_packages.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn an_own_picture_leaves_the_library_through_its_menu() -> Result<(), Box<dyn std::error::Error>> {
+        let folder = TestFolder::new("own-icon")?;
+        let picture = folder.0.join("Laterne.png");
+        std::fs::write(&picture, deckcraft_render::Image { width: 2, height: 2, pixels: [19, 50, 182, 255].repeat(4) }.to_png())?;
+        let mut h = harness_for(&folder.0);
+        h.state_mut().ui.icon_library_sources.push(picture.to_str().ok_or("expected a Unicode temp directory")?.to_owned());
+        for _ in 0..500 {
+            h.run_steps(1);
+            if !h.state().icon_library.is_reading() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::ListItem, "Laterne").click_secondary();
+        h.run_steps(5);
+        h.get_by_label("Aus Bibliothek entfernen").click();
+        h.run_steps(5);
+        assert!(h.state().ui.icon_library_sources.is_empty());
+        assert!(picture.exists(), "the file itself stays");
         Ok(())
     }
 }
