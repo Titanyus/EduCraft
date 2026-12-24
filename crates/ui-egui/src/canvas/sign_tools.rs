@@ -334,28 +334,56 @@ fn ambiguity_mark(ui: &Ui, word: Rect) {
     ui.painter().text(center, egui::Align2::CENTER_CENTER, "?", egui::TextStyle::Small.resolve(ui.style()), visuals.strong_text_color());
 }
 
-/// Right of a table, or over its right end when the table is too wide: the sentences there end
-/// before the edge more often than not, while the left column is full of pictures.
-fn beside_table(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(TOOLS_WIDTH + 24.0, 260.0);
-    let x = (frame.right() + 8.0).min(room.right() - size.x).max(room.left());
-    Pos2::new(x, frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top())))
-}
-
+/// Where the tools go: beside the object, else above or below it. Without room for that they lie
+/// over its right end, where the lines end before the edge more often than not.
 fn tools_position(frame: Rect, room: Rect) -> Pos2 {
-    let size = Vec2::new(210.0, 320.0);
+    let size = Vec2::new(TOOLS_WIDTH + 24.0, 320.0);
     let left = frame.left() - size.x - 8.0;
     let right = frame.right() + 8.0;
     let y = frame.top().clamp(room.top(), (room.bottom() - size.y).max(room.top()));
+    let x = frame.left().clamp(room.left(), (room.right() - size.x).max(room.left()));
     if right + size.x <= room.right() {
         Pos2::new(right, y)
     } else if left >= room.left() {
         Pos2::new(left, y)
     } else if frame.top() - size.y - 8.0 >= room.top() {
-        Pos2::new(frame.left().max(room.left()), frame.top() - size.y - 8.0)
+        Pos2::new(x, frame.top() - size.y - 8.0)
+    } else if frame.bottom() + size.y + 8.0 <= room.bottom() {
+        Pos2::new(x, frame.bottom() + 8.0)
     } else {
-        anchored(frame, room, size.x, size.y)
+        Pos2::new((room.right() - size.x).max(room.left()), y)
     }
+}
+
+/// Where the tools were put, and for what.
+#[derive(Clone, Copy)]
+struct Placed {
+    target: Target,
+    frame: Rect,
+    room: Rect,
+    at: Pos2,
+}
+
+/// The place of the tools `area` for the object at `frame`. They follow it when it is moved, turned
+/// or made wider. While it only grows or shrinks at its lower end, as typing and the tools
+/// themselves make it do, they stay where they are unless it would run into them.
+fn follow(ui: &Ui, area: Id, target: Target, frame: Rect, room: Rect) -> Pos2 {
+    let memory = Id::unique("educraft.sign-anchor");
+    let placed = ui.ctx().data(|data| data.get_temp::<Placed>(memory)).filter(|placed| placed.target == target && placed.room == room);
+    if let Some(placed) = placed {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+        let same = near(placed.frame.left(), frame.left()) && near(placed.frame.top(), frame.top()) && near(placed.frame.right(), frame.right());
+        let tools = ui.ctx().memory(|memory| memory.area_rect(area)).unwrap_or(Rect::from_min_size(placed.at, Vec2::splat(1.0)));
+        let runs_into = tools.intersects(frame) && !tools.intersects(placed.frame);
+        // A value being dragged in the tools must not lose them from under the pointer.
+        let held = ui.input(|input| input.pointer.primary_down() && input.pointer.press_origin().is_some_and(|at| tools.contains(at)));
+        if held || (same && !runs_into) {
+            return placed.at;
+        }
+    }
+    let at = tools_position(frame, room);
+    ui.ctx().data_mut(|data| data.insert_temp(memory, Placed { target, frame, room, at }));
+    at
 }
 
 fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, cell: CellAt, range: Range<usize>, text: String) -> Choices {
@@ -947,7 +975,6 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
 
 pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let memory = Id::unique("educraft.sign-choice");
-    let anchor_id = Id::unique("educraft.sign-anchor");
     let lookup_id = Id::unique(LOOKUP);
     update_signs(app, ui, lookup_id);
     // The release shows its last value in this pass, so the step ends in the next one.
@@ -990,7 +1017,6 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         ))
     })();
     let Some((target, look, all_words, rows, cover, frame_width, frame, texts)) = current else {
-        ui.ctx().data_mut(|d| d.remove::<(Target, Pos2, Rect, Pos2)>(anchor_id));
         ui.ctx().data_mut(|d| d.remove::<Choices>(memory));
         return;
     };
@@ -1001,19 +1027,8 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     schedule_lookup(app, ui, lookup_id, target, &all_words);
     let editing = app.session.active().is_some_and(|st| st.selection.text.as_ref().is_some_and(|t| t.shape == target.shape));
     let mut change = json!({"id": target.shape});
-    // Keep the original anchor through reflow. Only moving the object or viewport repositions the tools.
-    let position = ui.ctx().data_mut(|data| {
-        if let Some((old, origin, view, pos)) = data.get_temp::<(Target, Pos2, Rect, Pos2)>(anchor_id)
-            && old == target
-            && origin == frame.min
-            && view == room
-        {
-            return pos;
-        }
-        let pos = if rows.is_some() { beside_table(frame, room) } else { tools_position(frame, room) };
-        data.insert_temp(anchor_id, (target, frame.min, room, pos));
-        pos
-    });
+    let area = Id::unique(("educraft.sign-tools", target));
+    let position = follow(ui, area, target, frame, room);
     let part = rows.map(|size| current_part(app, ui, target, &texts, size, cover.as_deref()));
     if let Some(part) = &part {
         mark_part(app, ui, space, target, part);
@@ -1027,69 +1042,68 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let mut font_size = None;
     let mut row_change = None;
     let mut field_change = None;
-    let tools =
-        egui::Area::new(Id::unique(("educraft.sign-tools", target))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                let done = header(app, ui, target, look.framed, part.as_ref());
-                split = done.split;
-                if let Some(framed) = done.framed {
-                    change["framed"] = json!(framed);
-                }
-                let paint = match &part {
-                    Some(part) => tile_paint(app, target, part.tile.clone()),
-                    None => SignPaint::Object(target.shape),
-                };
-                ui.separator();
-                sign_text_tools(app, ui, TOOLS_WIDTH, &paint, |app, ui| layer_buttons(app, ui, target));
-                let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
-                let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-                ui.horizontal(|ui| {
-                    // The field and four buttons just fit.
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
-                    ui.add_space(2.0);
-                    match (&part, &cover, rows) {
-                        (Some(part), Some(fields), _) => field_change = field_tools(ui, fields, part.cell),
-                        (Some(part), None, Some((rows, _))) => row_change = row_tools(ui, rows).map(|command| (command, part.cell.0)),
-                        _ => {}
-                    }
-                });
-                let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
-                    let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
-                    if let Some(percent) = setting.show(ui, &mut live) {
-                        change[key] = json!(percent / 100.0);
-                    }
-                };
-                ui.horizontal(|ui| {
-                    percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", look.word_spacing, 0.0, 10.0);
-                    percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", look.line_spacing, 0.0, 10.0);
-                });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    percent(ui, "pictureScale", Icon::Picture, "Bildgröße", look.picture_scale, 25.0, 10.0);
-                    // The signs of a heading stand behind its text.
-                    if !heading {
-                        percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
-                    }
-                });
-                if look.framed {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        let radius = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5);
-                        if let Some(radius) = radius.show_in(ui, 84.0, &mut live) {
-                            change["cornerRadius"] = json!(radius);
-                        }
-                        let width = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1);
-                        if let Some(width) = width.show_in(ui, 76.0, &mut live) {
-                            change["frameWidth"] = json!(width);
-                        }
-                        sign_frame_color(app, ui, target.shape);
-                    });
+    let tools = egui::Area::new(area).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            let done = header(app, ui, target, look.framed, part.as_ref());
+            split = done.split;
+            if let Some(framed) = done.framed {
+                change["framed"] = json!(framed);
+            }
+            let paint = match &part {
+                Some(part) => tile_paint(app, target, part.tile.clone()),
+                None => SignPaint::Object(target.shape),
+            };
+            ui.separator();
+            sign_text_tools(app, ui, TOOLS_WIDTH, &paint, |app, ui| layer_buttons(app, ui, target));
+            let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
+            let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
+            ui.horizontal(|ui| {
+                // The field and four buttons just fit.
+                ui.spacing_mut().item_spacing.x = 0.0;
+                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                ui.add_space(2.0);
+                match (&part, &cover, rows) {
+                    (Some(part), Some(fields), _) => field_change = field_tools(ui, fields, part.cell),
+                    (Some(part), None, Some((rows, _))) => row_change = row_tools(ui, rows).map(|command| (command, part.cell.0)),
+                    _ => {}
                 }
             });
+            let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
+                let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
+                if let Some(percent) = setting.show(ui, &mut live) {
+                    change[key] = json!(percent / 100.0);
+                }
+            };
+            ui.horizontal(|ui| {
+                percent(ui, "wordSpacing", Icon::CharSpacing, "Wortabstand", look.word_spacing, 0.0, 10.0);
+                percent(ui, "lineSpacing", Icon::LineSpacing, "Zeilenabstand", look.line_spacing, 0.0, 10.0);
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                percent(ui, "pictureScale", Icon::Picture, "Bildgröße", look.picture_scale, 25.0, 10.0);
+                // The signs of a heading stand behind its text.
+                if !heading {
+                    percent(ui, "pictureGap", Icon::SignPictureGap, "Abstand Bild–Text", look.picture_gap, 0.0, 5.0);
+                }
+            });
+            if look.framed {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let radius = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5);
+                    if let Some(radius) = radius.show_in(ui, 84.0, &mut live) {
+                        change["cornerRadius"] = json!(radius);
+                    }
+                    let width = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1);
+                    if let Some(width) = width.show_in(ui, 76.0, &mut live) {
+                        change["frameWidth"] = json!(width);
+                    }
+                    sign_frame_color(app, ui, target.shape);
+                });
+            }
         });
+    });
     if split {
         let _ = app.run("text.exit", json!({}));
         match app.run("signtext.split", json!({"id": target.shape})) {
