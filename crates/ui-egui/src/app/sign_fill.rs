@@ -39,8 +39,8 @@ impl SlideApp {
         }
         // A folder on a drive that is not plugged in is no reason to complain at every return.
         let there = |folder: &Option<String>| folder.as_ref().is_some_and(|folder| std::path::Path::new(folder).is_dir());
-        let mut params =
-            Some(json!({})).filter(|_| there(&looked.signs)).and_then(|params| self.with_sign_library(params)).unwrap_or_else(|| json!({}));
+        let signs = if there(&looked.signs) { self.with_sign_library(json!({})) } else { None };
+        let mut params = signs.unwrap_or_else(|| json!({}));
         if there(&looked.pictures) {
             params["pictureLibrary"] = json!(looked.pictures);
         }
