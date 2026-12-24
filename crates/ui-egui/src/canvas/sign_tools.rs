@@ -100,6 +100,65 @@ fn screen_rect(rect: deckcraft_geom::Rect, transform: Affine, space: &CanvasSpac
     Rect::from_two_pos(space.view.to_screen(Point::new(b.x0, b.y0)), space.view.to_screen(Point::new(b.x1, b.y1)))
 }
 
+/// A rectangle of the slide as it stands on screen, turned with its object.
+#[derive(Clone, Copy)]
+struct Turned {
+    center: Pos2,
+    size: Vec2,
+    /// Clockwise, in radians.
+    angle: f32,
+}
+
+impl Turned {
+    fn new(rect: deckcraft_geom::Rect, transform: Affine, space: &CanvasSpace) -> Self {
+        let at = |x, y| space.view.to_screen(transform * Point::new(x, y));
+        let origin = at(rect.x0, rect.y0);
+        let (across, down) = (at(rect.x1, rect.y0) - origin, at(rect.x0, rect.y1) - origin);
+        // Text stays readable in a mirrored object, so only the way down tells the turn.
+        Self {
+            center: origin + (across + down) / 2.0,
+            size: Vec2::new(across.length(), down.length()),
+            angle: down.angle() - std::f32::consts::FRAC_PI_2,
+        }
+    }
+
+    /// The rectangle before it is turned about its centre.
+    fn upright(&self) -> Rect {
+        Rect::from_center_size(self.center, self.size)
+    }
+
+    /// Where a point of `upright` stands on screen.
+    fn place(&self, at: Pos2) -> Pos2 {
+        self.center + egui::emath::Rot2::from_angle(self.angle) * (at - self.center)
+    }
+
+    fn bounds(&self) -> Rect {
+        let upright = self.upright();
+        Rect::from_points(&[upright.left_top(), upright.right_top(), upright.right_bottom(), upright.left_bottom()].map(|at| self.place(at)))
+    }
+
+    /// The part that takes clicks. Click areas cannot be turned, so this is the bounding box shrunk
+    /// until it lies inside and leaves the clicks beside the rectangle to its neighbours.
+    fn click_area(&self) -> Rect {
+        let bounds = self.bounds().size();
+        let (sin, cos) = (self.angle.sin().abs(), self.angle.cos().abs());
+        let needed = Vec2::new(bounds.x * cos + bounds.y * sin, bounds.x * sin + bounds.y * cos);
+        let shrink = (self.size / needed.max(Vec2::splat(f32::EPSILON))).min_elem();
+        Rect::from_center_size(self.center, bounds * shrink)
+    }
+
+    fn frame(&self, painter: &egui::Painter, fill: egui::Color32, stroke: egui::Stroke) {
+        painter.add(egui::epaint::RectShape::new(self.upright(), 4.0, fill, stroke, egui::StrokeKind::Inside).with_angle(self.angle));
+    }
+
+    /// `text` with its `align` point at `at`, a point of `upright`.
+    fn text(&self, painter: &egui::Painter, at: Pos2, align: egui::Align2, text: String, font: egui::FontId, color: egui::Color32) {
+        let galley = painter.layout_no_wrap(text, font, color);
+        let corner = self.place(align.anchor_size(at, galley.size()).min);
+        painter.add(egui::epaint::TextShape::new(corner, galley, color).with_angle(self.angle));
+    }
+}
+
 fn anchored(rect: Rect, room: Rect, width: f32, height: f32) -> Pos2 {
     let x = rect.left().clamp(room.left(), (room.right() - width).max(room.left()));
     let y = if rect.bottom() + height + 6.0 <= room.bottom() { rect.bottom() + 6.0 } else { rect.top() - height - 6.0 };
@@ -715,7 +774,7 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
                 for (r, c, rect) in deckcraft_render::table_cell_rects(table, &heights) {
                     let Some(sign) = table.cell(r, c).and_then(|cell| cell.sign_text.as_ref()) else { continue };
                     if sign.text.is_empty() && typing != Some((r, c)) {
-                        empty.push((screen_rect(rect, transform, space), sign.arrangement == SignArrangement::Card));
+                        empty.push((Turned::new(rect, transform, space), sign.arrangement == SignArrangement::Card));
                     }
                 }
             }
@@ -725,13 +784,14 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
                 {
                     let selected = st.selection.shapes == [shape.id];
                     let field = fields.iter().position(|field| *field == (r, c)).map(|field| (field, cell.plain_text()));
-                    cells.push((shape.id, r, c, screen_rect(rect, transform, space), picture.media.is_some(), selected, field));
+                    cells.push((shape.id, r, c, Turned::new(rect, transform, space), picture.media.is_some(), selected, field));
                 }
             }
         });
     }
     let room = ui.clip_rect().intersect(space.view.rect);
-    for (rect, card) in empty {
+    for (turned, card) in empty {
+        let rect = turned.upright();
         let font = egui::TextStyle::Body.resolve(ui.style());
         let painter = ui.painter().with_clip_rect(room);
         let (at, align, hint) = if card {
@@ -739,16 +799,16 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
         } else {
             (rect.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, tl!("Überschrift eingeben"))
         };
-        painter.text(at, align, hint, font, ui.visuals().weak_text_color());
+        turned.text(&painter, at, align, hint.to_string(), font, ui.visuals().weak_text_color());
     }
     let choosing = ui.ctx().data(|data| data.get_temp::<PictureChoice>(Id::unique(PICTURE_CHOICE)));
     let chosen = choosing.and_then(|choice| {
         let (.., rect, _, _, field) = cells.iter().find(|(id, r, c, ..)| *id == choice.shape && (*r, *c) == choice.cell)?;
-        Some((*rect, field.as_ref()?.1.clone()))
+        Some((rect.bounds(), field.as_ref()?.1.clone()))
     });
     show_picture_choice(app, ui, chosen, room);
-    for (id, r, c, rect, filled, selected, field) in cells {
-        let area = rect.intersect(room);
+    for (id, r, c, turned, filled, selected, field) in cells {
+        let area = turned.click_area().intersect(room);
         if !area.is_positive() || (filled && !selected) {
             continue;
         }
@@ -762,20 +822,21 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
         let visuals = ui.style().interact(&response);
         if !filled {
             let painter = ui.painter().with_clip_rect(room);
-            painter.rect(rect, 4.0, ui.visuals().faint_bg_color, visuals.fg_stroke, egui::StrokeKind::Inside);
-            painter.text(
-                rect.center(),
+            turned.frame(&painter, ui.visuals().faint_bg_color, visuals.fg_stroke);
+            turned.text(
+                &painter,
+                turned.center,
                 egui::Align2::CENTER_CENTER,
                 if field.is_some() { format!("+ {}", tl!("Bild")) } else { format!("+ {name}") },
                 egui::TextStyle::Button.resolve(ui.style()),
                 ui.visuals().strong_text_color(),
             );
         } else if response.hovered() || response.has_focus() {
-            ui.painter().with_clip_rect(room).rect_stroke(rect, 4.0, visuals.fg_stroke, egui::StrokeKind::Inside);
+            turned.frame(&ui.painter().with_clip_rect(room), egui::Color32::TRANSPARENT, visuals.fg_stroke);
         }
         let address = json!({"id": id, "cell": [r, c]});
         if filled {
-            let corner = Rect::from_center_size(rect.right_top() + Vec2::new(-12.0, 12.0), Vec2::splat(20.0));
+            let corner = Rect::from_center_size(turned.place(turned.upright().right_top() + Vec2::new(-12.0, 12.0)), Vec2::splat(20.0));
             let clear = ui.interact(corner, Id::unique(("sign-cell-clear", id, r, c)), Sense::click());
             let painter = ui.painter().with_clip_rect(room);
             painter.circle(corner.center(), 9.0, ui.visuals().window_fill, ui.style().interact(&clear).fg_stroke);
