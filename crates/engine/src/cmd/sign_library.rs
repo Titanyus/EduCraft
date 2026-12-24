@@ -542,11 +542,11 @@ impl SignFinder {
                 cached.insert(found.clone(), picture);
             }
             let Some((picture, ambiguous)) = cached.get(&found).and_then(Option::as_ref) else {
-                unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": false}));
+                unresolved.push(json!({"word": &sign.text[span.start..span.end], "start": span.start, "end": span.end, "ambiguous": false}));
                 continue;
             };
             if *ambiguous {
-                unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": true}));
+                unresolved.push(json!({"word": &sign.text[span.start..span.end], "start": span.start, "end": span.end, "ambiguous": true}));
             }
             sign.annotations.push(SignAnnotation {
                 start: span.start,

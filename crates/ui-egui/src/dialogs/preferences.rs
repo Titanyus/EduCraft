@@ -227,12 +227,12 @@ impl AutoCorrectForm {
     }
 }
 
-/// Preferences › AI Integrations: the agent settings, saved apart from the preferences where
+/// Preferences › KI-Zugriff: the agent settings, saved apart from the preferences where
 /// `deckcraft-cli mcp` reads them (`app.agents`), and the link's state the page shows.
 #[cfg(not(target_arch = "wasm32"))]
 struct AgentsPart {
-    /// The settings as the page edits them, under [`crate::agents::PAGE`].
-    draft: craft::ui::patterns::preferences::SettingsDraft,
+    /// The settings as the page edits them.
+    draft: craft::automation::agents::AgentSettings,
     /// The settings last applied.
     saved: craft::automation::agents::AgentSettings,
     /// The settings when Preferences opened, which Cancel puts back.
@@ -240,45 +240,86 @@ struct AgentsPart {
     /// Applied and not yet saved by [`pump`].
     applied: Option<craft::automation::agents::AgentSettings>,
     status: craft::automation::agents::AgentLinkStatus,
-    mcp_flag: bool,
+    /// Where agents save while no folder is chosen.
+    default_folder: String,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AgentsPart {
-    fn new(settings: craft::automation::agents::AgentSettings, status: craft::automation::agents::AgentLinkStatus, mcp_flag: bool) -> Self {
-        let mut part = Self { draft: Default::default(), saved: settings.clone(), opening: settings, applied: None, status, mcp_flag };
-        part.reset();
-        part
+    fn new(
+        (settings, status, folder): (
+            craft::automation::agents::AgentSettings,
+            craft::automation::agents::AgentLinkStatus,
+            Option<std::path::PathBuf>,
+        ),
+    ) -> Self {
+        let default_folder = folder.map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
+        Self { draft: settings.clone(), saved: settings.clone(), opening: settings, applied: None, status, default_folder }
     }
 
-    /// The draft back to the settings last applied.
-    fn reset(&mut self) {
-        self.draft.set(crate::agents::PAGE, &self.saved);
+    /// The page's rows, drawn like those of the folders page.
+    fn groups() -> Vec<GroupSpec<'static>> {
+        let row = |key, label| RowSpec::new(key, label, RowKind::Custom).keywords("KI MCP Claude Agent Datenschutz AI");
+        vec![
+            GroupSpec::new(
+                Some(tl!("KI-Programme")),
+                vec![row("agentAllow", tl!("Zugriff")), row("agentStatus", tl!("Status")), row("agentPrivacy", tl!("Datenschutz"))],
+            ),
+            GroupSpec::new(Some(tl!("Ordner")), vec![row("agentFolder", tl!("Speicherordner")), row("agentReads", tl!("Lesezugriff"))]),
+        ]
     }
 
-    /// The settings the draft holds.
-    fn edited(&self) -> craft::automation::agents::AgentSettings {
-        self.draft.get(crate::agents::PAGE).unwrap_or_else(|| self.saved.clone())
-    }
-
-    /// The page: with the suite's `AI-MCP` flag, the framework's Agents page over the draft (the
-    /// ArtCraft Launcher's switch decides; the page has none of its own); without it, a line that
-    /// says so, as DeckCraft had no agent settings before the switch. Returns whether the draft changed.
-    fn show(&mut self, ui: &mut Ui) -> bool {
-        if !self.mcp_flag {
-            craft::ui::display::Text::new(tl!(
-                "Agents use EduCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
-            ))
-            .shade(craft::ui::display::Shade::Muted)
-            .show(ui);
-            return false;
+    /// Draws row `key`; whether it changed the draft.
+    fn row(&mut self, ui: &mut Ui, key: &str) -> bool {
+        let before = self.draft.clone();
+        let muted = |ui: &mut Ui, text: &str| {
+            craft::ui::display::Text::new(text.to_owned()).shade(craft::ui::display::Shade::Muted).show(ui);
+        };
+        match key {
+            "agentAllow" => {
+                Checkbox::new(Bind::bound(&mut self.draft.allow_agent_control)).label(tl!("KI-Programme dürfen EduCraft bedienen")).show(ui);
+            }
+            "agentStatus" => {
+                use craft::automation::agents::LinkProblem;
+                match &self.status.problem {
+                    _ if self.status.launch_flags => muted(ui, tl!("Von den Startoptionen gesteuert")),
+                    Some(LinkProblem::NotAllowed) | None if self.status.port.is_none() => muted(ui, tl!("Aus")),
+                    Some(problem) => {
+                        let words = craft::ui::runtime::env::Env::of(ui).words::<craft::automation::ui::agents::AgentsWords>();
+                        craft::ui::display::Text::new(words.problem(problem, "EduCraft")).show(ui);
+                    }
+                    None => muted(ui, tl!("Bereit, solange EduCraft geöffnet ist")),
+                }
+            }
+            "agentPrivacy" => {
+                muted(ui, tl!("Texte auf den Folien gehen an den Anbieter des KI-Programms. Bilder gibt EduCraft nicht weiter, nur ihre Namen."))
+            }
+            "agentFolder" => {
+                let shown = if self.draft.write_root.is_empty() { self.default_folder.clone() } else { self.draft.write_root.clone() };
+                let request = craft::host::PickRequest::folder("agentFolder").title(tl!("Speicherordner für KI-Programme auswählen"));
+                let start = std::path::Path::new(&shown);
+                let request = if start.is_dir() { request.directory(start) } else { request };
+                let binding = Bind::given(shown.clone()).check(|value| match normalize_plain_folder(value) {
+                    Ok(_) => Validity::Ok,
+                    Err(error) => Validity::Refuse(Message::new(error)),
+                });
+                let row = PathRow::new(tl!("Speicherordner"), binding).pick(request).show(ui);
+                if let Some(path) = row.picked.as_ref().or_else(|| row.edit.committed())
+                    && *path != shown
+                    && let Ok(path) = normalize_plain_folder(path)
+                {
+                    self.draft.write_root = path.filter(|path| *path != self.default_folder).unwrap_or_default();
+                }
+            }
+            "agentReads" => muted(ui, tl!("Der Speicherordner und die Ordner unter „Verzeichnisse“")),
+            _ => {}
         }
-        craft::automation::ui::agents::AgentsPage::new(crate::agents::PAGE, &mut self.draft, &self.status).mcp_flag(true).show(ui).changed
+        before != self.draft
     }
 }
 
 /// What OK hands to [`pump`]: the preferences and, as the dialog leaves the host before `pump`
-/// sees it again, the agent settings the AI Integrations page holds at that moment.
+/// sees it again, the agent settings the KI-Zugriff page holds at that moment.
 struct PreferencesOk {
     draft: PrefDraft,
     #[cfg(not(target_arch = "wasm32"))]
@@ -427,8 +468,9 @@ impl PreferencesModel for PreferencesDialog {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.agents.is_some() {
-            let keywords = "agents AI MCP ArtCraft Launcher control port folders";
-            pages.push(PageSpec::custom(crate::agents::PAGE, crate::agents::PAGE_TITLE).keywords(keywords).resettable(false));
+            let mut access = PageSpec::new(crate::agents::PAGE, crate::agents::PAGE_TITLE, Vec::new()).resettable(false);
+            access.groups = AgentsPart::groups();
+            pages.push(access);
         }
         pages
     }
@@ -446,6 +488,12 @@ impl PreferencesModel for PreferencesDialog {
     }
 
     fn custom_row(&mut self, ui: &mut Ui, key: &str) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if key.starts_with("agent")
+            && let Some(agents) = self.agents.as_mut()
+        {
+            return agents.row(ui, key);
+        }
         match key {
             "homeFolder" => {
                 let before = self.draft.home_folder.clone();
@@ -560,14 +608,7 @@ impl PreferencesModel for PreferencesDialog {
         }
     }
 
-    fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if page == crate::agents::PAGE
-            && let Some(agents) = self.agents.as_mut()
-        {
-            return agents.show(ui);
-        }
-        let _ = (ui, page);
+    fn custom_page(&mut self, _ui: &mut Ui, _page: &str) -> bool {
         false
     }
 
@@ -591,7 +632,7 @@ impl PreferencesModel for PreferencesDialog {
 impl PreferencesDraft for PreferencesDialog {
     fn differs(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.agents.as_ref().is_some_and(|agents| agents.edited() != agents.saved) {
+        if self.agents.as_ref().is_some_and(|agents| agents.draft != agents.saved) {
             return true;
         }
         self.draft != self.saved
@@ -602,7 +643,7 @@ impl PreferencesDraft for PreferencesDialog {
         self.saved = self.draft.clone();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(agents) = self.agents.as_mut() {
-            let edited = agents.edited();
+            let edited = agents.draft.clone();
             if edited != agents.saved {
                 agents.saved = edited.clone();
                 agents.applied = Some(edited);
@@ -616,7 +657,7 @@ impl PreferencesDraft for PreferencesDialog {
         self.scale_shown = self.draft.ui_scale;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(agents) = self.agents.as_mut() {
-            agents.reset();
+            agents.draft = agents.saved.clone();
         }
     }
 }
@@ -654,7 +695,7 @@ impl PreferencesDialog {
         PreferencesOk {
             draft: self.draft.clone(),
             #[cfg(not(target_arch = "wasm32"))]
-            agents: self.agents.as_ref().map(AgentsPart::edited),
+            agents: self.agents.as_ref().map(|agents| agents.draft.clone()),
         }
     }
 }
@@ -771,7 +812,7 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, par
             home_note: String::new(),
             icon_summary: app.icon_library.folder_summary(),
             #[cfg(not(target_arch = "wasm32"))]
-            agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
+            agents: crate::agents::page_state(app).map(AgentsPart::new),
         });
     }
     if let (Some(page), Some(dialog)) = (params["page"].as_str(), host.get_mut::<PreferencesDialog>()) {
@@ -852,7 +893,7 @@ pub(crate) fn pump(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost) {
     }
 }
 
-/// Saves the agent settings the AI Integrations page applied, and shows the link's state as it is
+/// Saves the agent settings the KI-Zugriff page applied, and shows the link's state as it is
 /// now. A refused save (an agent's input clicked it) puts the page back to the saved settings.
 #[cfg(not(target_arch = "wasm32"))]
 fn pump_agents(app: &mut SlideApp, host: &mut DialogHost) {
@@ -863,13 +904,12 @@ fn pump_agents(app: &mut SlideApp, host: &mut DialogHost) {
     if let Some(applied) = agents.applied.take() {
         save_agents(app, &applied);
     }
-    if let Some((settings, status, mcp_flag)) = crate::agents::page_state(app) {
+    if let Some((settings, status, _)) = crate::agents::page_state(app) {
         if settings != agents.saved {
             agents.saved = settings;
-            agents.reset();
+            agents.draft = agents.saved.clone();
         }
         agents.status = status;
-        agents.mcp_flag = mcp_flag;
     }
 }
 
@@ -880,9 +920,7 @@ fn save_agents(app: &mut SlideApp, settings: &craft::automation::agents::AgentSe
     if crate::agents::page_state(app).is_none_or(|(saved, ..)| saved == *settings) {
         return;
     }
-    // Allow Agent Control belongs to the time before the launcher's switch; the page never sets it.
-    let mut given = serde_json::to_value(settings).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    given.remove("allowAgentControl");
+    let given = serde_json::to_value(settings).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
     if let Err(error) = crate::agents::command(app, &Value::Object(given)) {
         app.set_status(error);
     }
@@ -894,7 +932,7 @@ fn save_agents(app: &mut SlideApp, settings: &craft::automation::agents::AgentSe
 mod agents_ok_tests {
     use std::sync::{Arc, Mutex};
 
-    use craft::automation::agents::{AgentSettings, AgentSwitch, WhenAppClosed};
+    use craft::automation::agents::{AgentSettings, WhenAppClosed};
     use craft::ui::runtime::env::WindowKey;
     use craft::ui::shell::WindowDialogs;
     use serde_json::json;
@@ -914,14 +952,8 @@ mod agents_ok_tests {
             into.lock().unwrap().push(settings.clone());
             Ok(())
         });
-        let agents = crate::agents::Agents::new(
-            Some(base.join("settings")),
-            "EduCraft test".into(),
-            AgentSwitch::fixed(true, false),
-            AgentSettings::default(),
-            save,
-        )
-        .with_default_folder(None);
+        let agents =
+            crate::agents::Agents::new(Some(base.join("settings")), "EduCraft test".into(), AgentSettings::default(), save).with_default_folder(None);
         h.state_mut().with_agents(agents);
         h.run_steps(2);
         h.state_mut().open_dialog("preferences", json!({}));
@@ -929,10 +961,10 @@ mod agents_ok_tests {
 
         let ctx = h.ctx.clone();
         let edited = WindowDialogs::of(&ctx, &WindowKey::main()).with(|host| {
-            let part = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.agents.as_mut()).expect("the AI Integrations page is there");
-            let mut edited = part.edited();
+            let part = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.agents.as_mut()).expect("the KI-Zugriff page is there");
+            let mut edited = part.draft.clone();
             edited.when_app_closed = if edited.when_app_closed == WhenAppClosed::Headless { WhenAppClosed::Launch } else { WhenAppClosed::Headless };
-            part.draft.set(crate::agents::PAGE, &edited);
+            part.draft = edited.clone();
             assert!(host.confirm::<PreferencesDialog>(&ctx), "OK closes the dialog");
             edited
         });

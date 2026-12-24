@@ -359,7 +359,7 @@ impl SlideApp {
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Commands the keys and clicks an agent queued fire here, held to its folders.
         let roots = self.agent_scope();
-        deckcraft_engine::file_access::confine(roots.as_ref(), || self.input_pass(ctx, raw));
+        self.confined(roots.as_ref(), |app| app.input_pass(ctx, raw));
     }
 
     fn input_pass(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -420,7 +420,7 @@ impl SlideApp {
     /// Pumps background work even while the window is hidden, then runs its one close path.
     pub fn logic(&mut self, ctx: &egui::Context) {
         let roots = self.agent_scope();
-        deckcraft_engine::file_access::confine(roots.as_ref(), || self.logic_pass(ctx));
+        self.confined(roots.as_ref(), |app| app.logic_pass(ctx));
     }
 
     fn logic_pass(&mut self, ctx: &egui::Context) {
@@ -455,7 +455,7 @@ impl SlideApp {
     /// Lays out the title, ribbon, status and document, or the one active full-window page.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let roots = self.agent_scope();
-        deckcraft_engine::file_access::confine(roots.as_ref(), || self.ui_pass(ui));
+        self.confined(roots.as_ref(), |app| app.ui_pass(ui));
         self.settle_agent_input(ui.ctx());
     }
 

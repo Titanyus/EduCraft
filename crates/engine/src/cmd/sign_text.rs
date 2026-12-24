@@ -31,7 +31,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext einfügen",
             [],
             None,
-            "{text?: without it an empty object opens for typing, x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
+            "{text?: without it an empty object opens for typing, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?: 0.25-4 (1 = 100 %), wordSpacing?: 0-4 (1 = 100 %), lineSpacing?: 0-4 (1 = 100 %), pictureGap?: 0-4 (from pictures to text, 0.25 = 25 %), annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
             has_slide,
             create
         ),
@@ -49,7 +49,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext bearbeiten",
             [],
             None,
-            "{id?, cell?: [r, c] of a table (without it and without text the options go to all its sign text), text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?, wordSpacing?, lineSpacing?, pictureGap?, annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
+            "{id?, cell?: [r, c] of a table (without it and without text the options go to all its sign text), text?, library?, alphabet?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?: 0.25-4 (1 = 100 %), wordSpacing?: 0-4 (1 = 100 %), lineSpacing?: 0-4 (1 = 100 %), pictureGap?: 0-4 (from pictures to text, 0.25 = 25 %), annotations?, dictionary?, images?, assign?: {phrase,media}} → {id, unresolved}",
             has_selection,
             set
         ),
@@ -532,7 +532,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CREATE, "Gebärdentext ist auf Folien verfügbar."));
     }
     let mut sign = SignText::empty(360.0);
-    let unresolved = options(&st.doc, p, &mut sign, CREATE)?;
+    let mut unresolved = options(&st.doc, p, &mut sign, CREATE)?;
     let frame_width = frame_width(p, &sign, CREATE)?;
     let empty = sign.text.is_empty();
     // Room for the first picture row, in the middle of the slide like a new text box.
@@ -544,6 +544,10 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         xfrm: Some(Xfrm::new(super::f64_param(p, "x").unwrap_or(left), super::f64_param(p, "y").unwrap_or(top), 0.0, 0.0)),
         ..Default::default()
     };
+    if let Some(path) = super::str_param(p, "library") {
+        let alphabet = alphabet(p, CREATE)?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet))?;
+    }
     layout_shape(s, &mut shape, sign, CREATE, true)?;
     set_frame_width(&mut shape, frame_width);
     let id = super::insert::add_shape(s, CREATE, shape, true)?;

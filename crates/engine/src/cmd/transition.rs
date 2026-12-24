@@ -47,6 +47,9 @@ pub fn specs() -> Vec<CommandSpec> {
 fn slide_indices(s: &Session, p: &Value, cmd: &str) -> Result<Vec<usize>> {
     let st = s.doc()?;
     if let Some(i) = opt_usize_param(p, "index", cmd)? {
+        if i >= st.doc.slides.len() {
+            return Err(bad(cmd, format!("there is no slide {i}; the presentation has {} (counted from 0)", st.doc.slides.len())));
+        }
         return Ok(vec![i]);
     }
     let v: Vec<usize> = st.selection.slides.iter().filter_map(|id| st.doc.slide_index(*id)).collect();
@@ -228,7 +231,7 @@ mod tests {
         while s.doc().expect("doc").doc.slides.len() < 3 {
             s.execute("slide.new", &json!({})).expect("new slide");
         }
-        for bad in [json!(-1), json!(1.5)] {
+        for bad in [json!(-1), json!(1.5), json!(99)] {
             for (cmd, p) in [
                 ("transition.set", json!({"kind": "fade", "index": bad})),
                 ("transition.options", json!({"option": "x", "index": bad})),

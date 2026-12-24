@@ -24,7 +24,11 @@ fn tmpdir(tag: &str) -> PathBuf {
 /// Send `calls` (tool name, arguments) to `deckcraft-cli mcp <args>`; returns whether it exited
 /// cleanly, its stderr, and the stdout lines after `initialize`, one per call.
 fn mcp_session(args: &[&str], calls: &[(&str, Value)]) -> (bool, String, Vec<Value>) {
-    let mut child = bin().arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // The settings of the person running the tests stay out of it.
+    let home = std::env::temp_dir().join("dc-cli-no-settings");
+    let mut command = bin();
+    command.env("XDG_CONFIG_HOME", &home).env("APPDATA", &home).env("HOME", &home);
+    let mut child = command.arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     {
         let stdin = child.stdin.as_mut().unwrap();
         writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#).unwrap();
@@ -80,10 +84,11 @@ fn mcp_automation_roots_confine_the_server() {
     assert_eq!(replies[1]["result"]["isError"], true);
     assert!(text(&replies[1]).contains("write authority is absent"), "{}", text(&replies[1]));
 
-    // No flags: nothing is confined.
+    // No flags: the person's switch decides, and it is off until they turn it on.
     let (success, _, replies) = mcp_session(&[], &calls[1..2]);
     assert!(success);
-    assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
+    assert_eq!(replies[0]["result"]["isError"], true, "{}", replies[0]);
+    assert!(!replies[0].to_string().contains("TOP SECRET"));
     let _ = std::fs::remove_dir_all(base);
 }
 

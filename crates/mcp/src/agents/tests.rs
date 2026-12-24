@@ -105,9 +105,8 @@ fn settings_error(_: &Path) -> AgentSettings {
     s
 }
 
-fn live(dir: &TempFolder, allowed: fn() -> bool, read_settings: fn(&Path) -> AgentSettings) -> LiveBackend {
+fn live(dir: &TempFolder, read_settings: fn(&Path) -> AgentSettings) -> LiveBackend {
     let mut cfg = LiveConfig::new(dir.0.clone(), read_settings);
-    cfg.allowed = allowed;
     cfg.default_folder = Some(dir.file("Agents"));
     LiveBackend::new(cfg)
 }
@@ -123,28 +122,44 @@ fn plain_mcp_reaches_the_window_while_agents_are_allowed() {
     let dir = TempFolder::new("agents-window");
     let (port, served) = fake_window(TOKEN);
     publish(&dir.0, port);
-    let mut b = live(&dir, || true, settings_headless);
+    let mut b = live(&dir, settings_headless);
     assert!(b.has_ui());
     let r = b.call("document.inspect", json!({})).unwrap();
     assert_eq!(r["window"], true, "{r}");
     assert!(served.load(Ordering::SeqCst) >= 1);
-    // The window's folders are the agent folders as the window opens them: the default one here.
-    let folders = b.call(FOLDERS_METHOD, json!({})).unwrap();
-    assert_eq!(folders["read_folder"], json!(dir.file("Agents").to_string_lossy()));
-    assert_eq!(folders["write_folder"], folders["read_folder"]);
+    // The window names its folders itself.
+    assert_eq!(b.call(FOLDERS_METHOD, json!({})).unwrap()["method"], FOLDERS_METHOD);
 }
 
-// With agents off the app doesn't listen (its link is the gate), and plain `mcp` runs headless:
-// the closed-app choice (an error here) is for agents the person let in.
+// With the switch off nothing runs, not even a session without a window: a teacher who lets no AI
+// program in must not find that one read or wrote files anyway.
 #[test]
-fn with_agents_off_plain_mcp_runs_headless() {
+fn with_the_switch_off_every_call_is_refused() {
     let dir = TempFolder::new("agents-off");
-    let mut b = live(&dir, || false, settings_error);
+    let (port, served) = fake_window(TOKEN);
+    publish(&dir.0, port);
+    let mut b = live(&dir, |_| {
+        let mut s = AgentSettings::default();
+        s.allow_agent_control = false;
+        s
+    });
     assert!(!b.has_ui());
-    let r = b.call("document.inspect", json!({}));
-    assert!(r.as_ref().is_ok_and(|r| r["window"] != true), "{r:?}");
-    assert_eq!(b.call(FOLDERS_METHOD, json!({})).unwrap()["unrestricted"], true);
+    assert_eq!(b.call("document.inspect", json!({})).unwrap_err(), super::SWITCHED_OFF);
+    assert_eq!(served.load(Ordering::SeqCst), 0);
     assert!(!dir.file("Agents").exists(), "the agent folder is made only for agents the person let in");
+}
+
+// Without a window, the folders the app saved are open to the agent and used without being named.
+#[test]
+fn a_session_without_a_window_uses_the_folders_saved_by_the_app() {
+    let dir = TempFolder::new("agents-signs");
+    let signs = dir.file("signs");
+    std::fs::create_dir_all(&signs).unwrap();
+    std::fs::write(dir.file("ui.json"), json!({"signLibrary": signs, "tab": "home"}).to_string()).unwrap();
+    let mut b = live(&dir, settings_headless);
+    assert_eq!(b.call(FOLDERS_METHOD, json!({})).unwrap()["signLibrary"], json!(signs));
+    let checked = b.call("engine.execute", json!({"command": "signtext.checkLibrary"})).unwrap();
+    assert_eq!(checked["pictures"], 0, "{checked}");
 }
 
 #[test]
@@ -152,7 +167,7 @@ fn a_window_that_cannot_prove_the_token_gets_nothing() {
     let dir = TempFolder::new("agents-bad-token");
     let (port, served) = fake_window("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210");
     publish(&dir.0, port);
-    let mut b = live(&dir, || true, settings_headless);
+    let mut b = live(&dir, settings_headless);
     let e = b.call("document.inspect", json!({})).unwrap_err();
     assert!(e.contains("could not prove"), "{e}");
     assert_eq!(served.load(Ordering::SeqCst), 0);
@@ -162,12 +177,12 @@ fn a_window_that_cannot_prove_the_token_gets_nothing() {
 fn a_connection_file_with_nothing_listening_follows_the_closed_app_choice() {
     let dir = TempFolder::new("agents-stale");
     publish(&dir.0, closed_port());
-    let mut b = live(&dir, || true, settings_error);
+    let mut b = live(&dir, settings_error);
     let e = b.call("document.inspect", json!({})).unwrap_err();
     assert!(e.contains("isn't running"), "{e}");
 
     // Headless: a session without a window, confined to the agent folders.
-    let mut b = live(&dir, || true, settings_headless);
+    let mut b = live(&dir, settings_headless);
     assert!(!b.has_ui());
     let folders = b.call(FOLDERS_METHOD, json!({})).unwrap();
     assert_eq!(folders["read_folder"], json!(std::fs::canonicalize(dir.file("Agents")).map(shown).unwrap()));
@@ -183,7 +198,6 @@ fn a_connection_file_with_nothing_listening_follows_the_closed_app_choice() {
 fn an_agent_session_without_any_folder_may_use_no_files() {
     let dir = TempFolder::new("agents-no-folder");
     let mut cfg = LiveConfig::new(dir.0.clone(), settings_headless);
-    cfg.allowed = || true;
     cfg.default_folder = None;
     let mut b = LiveBackend::new(cfg);
     let folders = b.call(FOLDERS_METHOD, json!({})).unwrap();

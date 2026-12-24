@@ -1,20 +1,19 @@
-//! Agents in the open window: the CLI's side of the ArtCraft Launcher's switch.
+//! Agents in the open window: the CLI's side of the *KI-Zugriff* switch.
 //!
-//! While the launcher's *Settings › AI agents* switch names DeckCraft (behind the suite's `AI-MCP`
-//! flag), the desktop app serves its control channel on loopback and publishes where in its
+//! While the person lets AI programs in (Preferences › KI-Zugriff, `allowAgentControl` in
+//! `agents.json`), the desktop app serves its control channel on loopback and publishes where in its
 //! settings folder (`craft::automation::agents::AgentLink`, `deckcraft_ui_egui::agents`). Plain
 //! `deckcraft-cli mcp` reads that file on every tool call ([`LiveBackend`], over the shared
 //! `craft::automation::agents::Live`), so an MCP client's configuration holds no port and no token,
-//! and the app may start, quit or move to another port while the client stays connected. Adding
-//! DeckCraft to MCP clients is the launcher's job (one entry for every Craft app); DeckCraft
-//! writes no client configuration.
+//! and the app may start, quit or move to another port while the client stays connected. While the
+//! switch is off, every call is refused with [`SWITCHED_OFF`].
 //!
-//! What is DeckCraft's here: its launcher id, its window client ([`Window`], which makes the app
+//! What is EduCraft's here: its window client ([`Window`], which makes the app
 //! prove it holds the token before the client proves it holds it too) and its headless session
 //! ([`Headless`] with the agent folders as automation roots).
 
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read as _, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,37 +23,28 @@ use std::time::{Duration, Instant};
 use craft::automation::agents::{self as shared, AgentSettings, Consent, HeadlessFolders, Route, WhenAppClosed};
 use craft::automation::client::{CALL_TIMEOUT, CONNECT_TIMEOUT, MAX_REPLY_BYTES};
 use craft::automation::security::{self, ProofRole};
-use craft::control::agents::{AgentFolders, folders_answer};
+use deckcraft_engine::agent::MaterialFolders;
 use deckcraft_engine::file_access::AutomationRoots;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
 use crate::headless::Headless;
 
-/// The id the ArtCraft Launcher's app list names DeckCraft by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "deckcraft";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/DeckCraft`).
 pub const APP_NAME: &str = "EduCraft";
 /// The default agent folder keeps DeckCraft's name, so an existing one stays in use.
 const FOLDER_NAME: &str = "DeckCraft";
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "educraft";
+/// The app's saved window state, which holds the folders chosen in Preferences.
+const UI_FILE: &str = "ui.json";
+/// The largest `ui.json` read; the state is far smaller.
+const MAX_UI_FILE: u64 = 4 * 1024 * 1024;
 pub use crate::headless::{FOLDERS_METHOD, NEEDS_WINDOW};
 
-/// Whether the person lets agents use DeckCraft now: with the suite's `AI-MCP` flag, the
-/// launcher's switch. DeckCraft had no agent consent of its own before the switch, so without the
-/// flag agents get a session without a window.
-pub fn allowed_now() -> bool {
-    shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
-}
-
-/// The automation roots for `folders`: what a session with these folders may open and save. A kind
-/// without a folder is refused, and so is everything when there is no folder at all.
-pub fn roots_for(folders: &AgentFolders) -> Result<Arc<AutomationRoots>, String> {
-    let read: Vec<PathBuf> = folders.read.iter().cloned().collect();
-    let write: Vec<PathBuf> = folders.write.iter().cloned().collect();
-    Ok(AutomationRoots::new(&read, &write)?.unwrap_or_else(AutomationRoots::none))
-}
+/// What every call answers while the person lets no AI program in.
+pub const SWITCHED_OFF: &str = "AI access to EduCraft is off. Only the person can turn it on: in EduCraft, open the settings (Preferences), page \
+„KI-Zugriff“, and tick „KI-Programme dürfen EduCraft bedienen“. Then try again.";
 
 // ---- The open window ---------------------------------------------------------------------------
 
@@ -189,6 +179,13 @@ type SharedHeadless = Rc<RefCell<Headless>>;
 /// Makes each new headless session from its automation roots.
 pub type HeadlessMaker = Box<dyn Fn(Option<Arc<AutomationRoots>>) -> Headless + Send + Sync>;
 
+/// The folders of signs, pictures and icons the app saved in its settings folder `dir`; none when
+/// the file is missing or damaged.
+pub fn read_folders(dir: &Path) -> MaterialFolders {
+    let Ok(file) = std::fs::File::open(dir.join(UI_FILE)) else { return MaterialFolders::default() };
+    serde_json::from_reader(BufReader::new(file.take(MAX_UI_FILE))).unwrap_or_default()
+}
+
 /// What plain `deckcraft-cli mcp` needs to find the window.
 pub struct LiveConfig {
     /// The app's settings folder: connection file, token file and agent settings.
@@ -200,8 +197,6 @@ pub struct LiveConfig {
     /// Starts the app; `None` when this install can't.
     pub launch: Option<shared::LaunchFn>,
     pub launch_timeout: Duration,
-    /// Whether agents may use the app now ([`allowed_now`]); tests replace it.
-    pub allowed: fn() -> bool,
     /// The default agent folder for an empty folder setting; tests replace it.
     pub default_folder: Option<PathBuf>,
     /// Makes each new headless session.
@@ -209,8 +204,8 @@ pub struct LiveConfig {
 }
 
 impl LiveConfig {
-    /// The settings in `config_dir` as `read_settings` reads them, the launcher's switch, the
-    /// default agent folder, and a headless session with a new presentation.
+    /// The settings in `config_dir` as `read_settings` reads them, the default
+    /// agent folder, and a headless session with a new presentation.
     pub fn new(config_dir: PathBuf, read_settings: fn(&Path) -> AgentSettings) -> Self {
         Self {
             config_dir,
@@ -218,7 +213,6 @@ impl LiveConfig {
             when_closed: None,
             launch: None,
             launch_timeout: shared::LAUNCH_TIMEOUT,
-            allowed: allowed_now,
             default_folder: craft::control::agents::default_folder(FOLDER_NAME),
             headless: Box::new(|roots| Headless::with_document().with_automation_roots(roots)),
         }
@@ -232,13 +226,12 @@ pub struct LiveBackend {
     live: shared::Live<SharedWindow, SharedHeadless>,
     config_dir: PathBuf,
     read_settings: fn(&Path) -> AgentSettings,
-    default_folder: Option<PathBuf>,
 }
 
 impl LiveBackend {
     pub fn new(cfg: LiveConfig) -> Self {
-        let LiveConfig { config_dir, read_settings, when_closed, launch, launch_timeout, allowed, default_folder, headless } = cfg;
-        let consent = move |dir: &Path| Consent::new(allowed(), read_settings(dir));
+        let LiveConfig { config_dir, read_settings, when_closed, launch, launch_timeout, default_folder, headless } = cfg;
+        let consent = move |dir: &Path| Consent::new(true, read_settings(dir));
         let connect = |w: &shared::Window| -> Result<SharedWindow, String> {
             let mut window = Window::new(w.port, w.token.clone());
             window.connect()?;
@@ -246,47 +239,48 @@ impl LiveBackend {
         };
         let settings_dir = config_dir.clone();
         let make_headless = move |wanted: &HeadlessFolders| -> Result<SharedHeadless, String> {
-            // No folders: unconfined only for plain `mcp` as it always ran, with agents not let in.
-            // A session for agents the person let in that has no agent folder may use no files.
-            let agents_in = || allowed() && read_settings(&settings_dir).allow_agent_control;
-            let roots = if wanted.read.is_empty() && wanted.write.is_none() {
-                agents_in().then(AutomationRoots::none)
-            } else {
-                let write: Vec<PathBuf> = wanted.write.iter().cloned().collect();
-                Some(AutomationRoots::new(&wanted.read, &write)?.unwrap_or_else(AutomationRoots::none))
-            };
-            Ok(Rc::new(RefCell::new(headless(roots))))
+            // Always confined: with no folder at all, the session may use no files.
+            let folders = read_folders(&settings_dir);
+            let roots = folders.roots(wanted.read.clone(), wanted.write.iter().cloned().collect())?;
+            Ok(Rc::new(RefCell::new(headless(Some(roots)).with_folders(folders))))
         };
         let mut shared_cfg = shared::LiveConfig::new(APP_NAME, config_dir.clone(), consent, connect, make_headless);
         shared_cfg.when_closed = when_closed;
         shared_cfg.launch = launch;
         shared_cfg.launch_timeout = launch_timeout;
-        shared_cfg.default_folder = default_folder.clone();
-        Self { live: shared::Live::new(shared_cfg), config_dir, read_settings, default_folder }
+        shared_cfg.default_folder = default_folder;
+        Self { live: shared::Live::new(shared_cfg), config_dir, read_settings }
     }
 
-    /// The folders the open window lets agents use, as the window opens them.
-    fn window_folders(&self) -> Value {
-        folders_answer(&(self.read_settings)(&self.config_dir).folders_with(self.default_folder.as_deref()))
+    /// Whether the person lets AI programs in now.
+    fn allowed(&self) -> bool {
+        (self.read_settings)(&self.config_dir).allow_agent_control
     }
 }
 
 impl Backend for LiveBackend {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        match self.live.resolve()? {
-            Route::Window(_) if method == FOLDERS_METHOD => Ok(self.window_folders()),
+        if !self.allowed() {
+            return Err(SWITCHED_OFF.into());
+        }
+        match self.live.resolve().map_err(own_settings)? {
             Route::Window(w) => w.lock().unwrap_or_else(PoisonError::into_inner).call(method, params),
             Route::Headless(h) => h.borrow_mut().call(method, params),
         }
     }
 
     fn has_ui(&self) -> bool {
-        matches!(self.live.resolve(), Ok(Route::Window(_)))
+        self.allowed() && matches!(self.live.resolve(), Ok(Route::Window(_)))
     }
 
     fn describe(&self) -> String {
-        "the open EduCraft window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open EduCraft window, while the person lets AI programs in (Preferences › KI-Zugriff)".into()
     }
+}
+
+/// The shared layer sends people to the Launcher's settings; EduCraft has the switch in its own.
+fn own_settings(error: String) -> String {
+    error.replace("ArtCraft Launcher › Settings › AI agents", "EduCraft, Preferences › KI-Zugriff")
 }
 
 #[cfg(test)]

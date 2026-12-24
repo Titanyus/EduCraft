@@ -5,7 +5,7 @@
 //! tools and resources and forwards everything to a [`Backend`]:
 //!
 //! - `agents::LiveBackend` (plain `deckcraft-cli mcp`) sends each call to the open window while the
-//!   ArtCraft Launcher's switch lets agents use DeckCraft, through the connection file the window
+//!   person lets AI programs in (Preferences › KI-Zugriff), through the connection file the window
 //!   publishes (`agents::Window`), and otherwise to a [`Headless`] session.
 //! - `Remote` authenticates with a running desktop app's per-launch token through the framework's
 //!   JSON-lines control client (`deckcraft-cli mcp --connect`, deprecated). Start the app with
