@@ -105,6 +105,14 @@ EduCraft merkt sich die Pfade der Bibliotheksquellen. Eingefügte Bilder werden 
 
 Kopiere weitere WCAP-Dateien direkt in den Ordner, dessen Pfad in der Icon-Bibliothek angezeigt wird. EduCraft erkennt sie beim Programmstart. Über **Ordner neu einlesen** kannst du neue oder entfernte Dateien sofort übernehmen. Der Standardordner heißt `icon-library` und liegt neben den EduCraft-Einstellungen. Über **Bibliotheksordner wählen…** kannst du stattdessen einen bestehenden Ordner auswählen. Beides findest du auch in den Einstellungen unter **Verzeichnisse → Icons**.
 
+## Gemeinsamer EduCraft-Ordner
+
+In den Einstellungen unter **Verzeichnisse → Gemeinsamer Ordner** wählst du einen Ordner für alles. EduCraft verwendet darin die Unterordner `Gebärden`, `Icons` und `Bilder` (Rezeptbilder) und legt fehlende an. Für einen anderen PC kopierst du den ganzen Ordner und wählst dort nur ihn aus.
+
+- Jeder der drei Ordner bleibt einzeln wählbar.
+- Es werden keine Dateien verschoben, kopiert oder gelöscht.
+- Ist ein Unterordner noch leer und der bisherige Ordner nicht, bleibt der bisherige eingestellt. **Unterordner verwenden** stellt nach dem Kopieren um.
+
 ## Drei Interaktionsebenen (Vorschlag)
 
 1. Menüband: globale Aktionen wie Gebärdentext erstellen/konvertieren, Bibliothek öffnen und globale Einstellungen. Kein separater Bildtausch-Knopf nötig, wenn die direkte Interaktion genügt.

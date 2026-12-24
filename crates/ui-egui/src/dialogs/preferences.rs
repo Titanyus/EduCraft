@@ -50,6 +50,8 @@ pub(crate) struct PrefDraft {
     /// Interface language: [`crate::i18n::AUTO`] or a language code. Cancel writes back the saved
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
+    /// The folder with a subfolder for each kind of file; empty while none is chosen.
+    home_folder: String,
     sign_library: String,
     picture_library: String,
     sign_alphabet: String,
@@ -106,6 +108,7 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_ordinals: prefs.ac_ordinals,
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
+        home_folder: app.ui.home_folder.clone().unwrap_or_default(),
         sign_library: app.ui.sign_library.clone().unwrap_or_default(),
         picture_library: app.ui.picture_library.clone().unwrap_or_default(),
         sign_alphabet: app.ui.sign_alphabet.clone(),
@@ -129,6 +132,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
     if app.ui.language != draft.language {
         app.ui.language.clone_from(&draft.language);
     }
+    app.ui.home_folder = (!draft.home_folder.is_empty()).then(|| draft.home_folder.clone());
     app.ui.sign_library = (!draft.sign_library.is_empty()).then(|| draft.sign_library.clone());
     app.ui.picture_library = (!draft.picture_library.is_empty()).then(|| draft.picture_library.clone());
     app.ui.sign_alphabet.clone_from(&draft.sign_alphabet);
@@ -288,8 +292,34 @@ enum FolderTask {
     ScanIcons,
 }
 
-fn normalize_icon_folder(path: &str) -> Result<Option<String>, String> {
+fn normalize_plain_folder(path: &str) -> Result<Option<String>, String> {
     super::sign_text::normalize_folder(path, "Gib den Pfad zu einem vorhandenen Ordner ein.")
+}
+
+fn home_pick_request(path: &str) -> craft::host::PickRequest {
+    let request = craft::host::PickRequest::folder("homeFolder").title(tl!("Gemeinsamen Ordner auswählen"));
+    let directory = std::path::Path::new(path);
+    if directory.is_dir() { request.directory(directory) } else { request }
+}
+
+/// Whether the folder holds anything besides the files a file manager leaves in every folder.
+fn has_files(folder: &std::path::Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            !name.starts_with('.') && name != "desktop.ini" && name != "thumbs.db"
+        })
+    })
+}
+
+/// The subfolder `name` of `home`, created when missing. `None` keeps `current`: it has files and the
+/// subfolder is still empty, so switching would only make them disappear from the app.
+fn subfolder(home: &str, name: &str, current: &str) -> Result<Option<String>, String> {
+    let folder = std::path::Path::new(home).join(name);
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{} {name}: {error}", tl!("Der Unterordner konnte nicht angelegt werden.")))?;
+    let keep = !current.is_empty() && has_files(std::path::Path::new(current)) && !has_files(&folder);
+    // `home` is a string already, so its subfolder is one too.
+    Ok((!keep).then(|| folder.to_string_lossy().into_owned()))
 }
 
 struct PreferencesDialog {
@@ -302,6 +332,8 @@ struct PreferencesDialog {
     actions: Vec<Value>,
     folder_task: Option<FolderTask>,
     default_icon_folder: String,
+    /// What the subfolders of the shared folder could not take over.
+    home_note: String,
     /// What the last read of the icon folder found.
     icon_summary: String,
     /// The AI Integrations page, where agents may use the window.
@@ -356,6 +388,13 @@ impl PreferencesModel for PreferencesDialog {
             let mut folders = PageSpec::new(FOLDERS_PAGE, tl!("Verzeichnisse"), Vec::new()).resettable(false);
             folders.groups = vec![
                 GroupSpec::new(
+                    Some(tl!("Gemeinsamer Ordner")),
+                    vec![
+                        RowSpec::new("homeFolder", tl!("EduCraft-Ordner"), RowKind::Custom).keywords("Gebärden Icons Bilder Rezept Ordner Pfad"),
+                        RowSpec::new("homeApply", tl!("Unterordner"), RowKind::Custom).keywords("Gebärden Icons Bilder übernehmen"),
+                    ],
+                ),
+                GroupSpec::new(
                     Some(tl!("Gebärden")),
                     vec![
                         RowSpec::new("signLibrary", tl!("Gebärdenordner"), RowKind::Custom).keywords("Gebärden Bilder Ordner Pfad"),
@@ -408,6 +447,40 @@ impl PreferencesModel for PreferencesDialog {
 
     fn custom_row(&mut self, ui: &mut Ui, key: &str) -> bool {
         match key {
+            "homeFolder" => {
+                let before = self.draft.home_folder.clone();
+                let binding = Bind::given(before.clone()).check(|value| match normalize_plain_folder(value) {
+                    Ok(_) => Validity::Ok,
+                    Err(error) => Validity::Refuse(Message::new(error)),
+                });
+                let shown = PathRow::new(tl!("EduCraft-Ordner"), binding).pick(home_pick_request(&before)).show(ui);
+                let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed()) else { return false };
+                match normalize_plain_folder(path) {
+                    Ok(path) if path.as_deref().unwrap_or_default() != before => {
+                        self.draft.home_folder = path.unwrap_or_default();
+                        if let Err(error) = self.use_subfolders() {
+                            self.home_note = error;
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            "homeApply" => {
+                let mut changed = false;
+                Row::new().show(ui, |ui, _| {
+                    if Button::new(tl!("Unterordner verwenden")).enabled(!self.draft.home_folder.is_empty()).show(ui).clicks > 0 {
+                        let before = self.draft.clone();
+                        if let Err(error) = self.use_subfolders() {
+                            self.home_note = error;
+                        }
+                        changed = before != self.draft;
+                    }
+                    let note = if self.home_note.is_empty() { tl!("Gebärden, Icons, Bilder").to_owned() } else { self.home_note.clone() };
+                    craft::ui::display::Text::new(note).shade(craft::ui::display::Shade::Muted).show(ui);
+                });
+                changed
+            }
             "signLibrary" | "pictureLibrary" => {
                 let (folder, label) = if key == "signLibrary" {
                     (&mut self.draft.sign_library, tl!("Gebärdenordner"))
@@ -447,13 +520,13 @@ impl PreferencesModel for PreferencesDialog {
                 let before = self.draft.icon_library_folder.clone();
                 let folder = if before.is_empty() { self.default_icon_folder.clone() } else { before.clone() };
                 let request = crate::panels::icon_library::folder_pick_request(Some(std::path::Path::new(&folder)));
-                let binding = Bind::given(folder).check(|value| match normalize_icon_folder(value) {
+                let binding = Bind::given(folder).check(|value| match normalize_plain_folder(value) {
                     Ok(_) => Validity::Ok,
                     Err(error) => Validity::Refuse(Message::new(error)),
                 });
                 let shown = PathRow::new(tl!("Icon-Ordner"), binding).pick(request).show(ui);
                 if let Some(path) = shown.picked.as_ref().or_else(|| shown.edit.committed())
-                    && let Ok(path) = normalize_icon_folder(path)
+                    && let Ok(path) = normalize_plain_folder(path)
                 {
                     self.draft.icon_library_folder = path.filter(|path| *path != self.default_icon_folder).unwrap_or_default();
                 }
@@ -549,6 +622,34 @@ impl PreferencesDraft for PreferencesDialog {
 }
 
 impl PreferencesDialog {
+    /// Points signs, icons and pictures at the subfolders of the shared folder. No file is moved.
+    fn use_subfolders(&mut self) -> Result<(), String> {
+        self.home_note.clear();
+        let home = self.draft.home_folder.clone();
+        if home.is_empty() {
+            return Ok(());
+        }
+        let icons = if self.draft.icon_library_folder.is_empty() { &self.default_icon_folder } else { &self.draft.icon_library_folder };
+        let signs = subfolder(&home, "Gebärden", &self.draft.sign_library)?;
+        let icons = subfolder(&home, "Icons", icons)?;
+        let pictures = subfolder(&home, "Bilder", &self.draft.picture_library)?;
+        let mut kept = Vec::new();
+        for (name, folder, target) in [
+            (tl!("Gebärden"), signs, &mut self.draft.sign_library),
+            (tl!("Icons"), icons, &mut self.draft.icon_library_folder),
+            (tl!("Bilder"), pictures, &mut self.draft.picture_library),
+        ] {
+            match folder {
+                Some(folder) => *target = folder,
+                None => kept.push(name),
+            }
+        }
+        if !kept.is_empty() {
+            self.home_note = format!("{} {}", tl!("Noch leer, der bisherige Ordner bleibt:"), kept.join(", "));
+        }
+        Ok(())
+    }
+
     fn ok_result(&self) -> PreferencesOk {
         PreferencesOk {
             draft: self.draft.clone(),
@@ -633,13 +734,16 @@ impl StackDialog for PreferencesDialog {
         } else if matches!(field, "signLibrary" | "pictureLibrary") {
             let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
             json!(super::sign_text::normalize_library_path(path)?.unwrap_or_default())
-        } else if field == "iconLibraryFolder" {
+        } else if matches!(field, "homeFolder" | "iconLibraryFolder") {
             let path = value.as_str().ok_or_else(|| FieldRefusal::Rejects(&value).message(field))?;
-            json!(normalize_icon_folder(path)?.unwrap_or_default())
+            json!(normalize_plain_folder(path)?.unwrap_or_default())
         } else {
             value
         };
         set_serde_field(&mut self.draft, field, value)?;
+        if field == "homeFolder" {
+            self.use_subfolders()?;
+        }
         if field == "uiScale" {
             self.scale_shown = self.draft.ui_scale;
         }
@@ -664,6 +768,7 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, par
             actions: Vec::new(),
             folder_task: None,
             default_icon_folder: app.icon_library.default_folder().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
+            home_note: String::new(),
             icon_summary: app.icon_library.folder_summary(),
             #[cfg(not(target_arch = "wasm32"))]
             agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
