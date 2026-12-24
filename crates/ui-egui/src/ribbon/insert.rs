@@ -1,3 +1,4 @@
+use super::design::slide_size_button;
 use super::galleries::{Fl, kurbo_flatten, layout_gallery, shapes_gallery};
 use super::view::zoom_menu;
 use super::{Icon, SlideApp, states};
@@ -21,13 +22,15 @@ use std::sync::OnceLock;
 
 pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     let desktop = !cfg!(target_arch = "wasm32");
+    row.group(RibbonGroup::new("page", tl!("Folie"), Icon::SlideSize.id().into()), |ui| {
+        slide_size_button(app, ui, tl!("Foliengröße"));
+        picture_button(ui, tl!("Bild…"));
+    });
     row.group(RibbonGroup::new("signs", tl!("Gebärdentext"), Icon::TextBox.id().into()), |ui| {
         for (command, label, icon, on) in [
             (CommandRef::new("app.convertSignText"), tl!("Gebärdentext"), Icon::TextBox, desktop),
             (CommandRef::new("signtable.create"), tl!("Rezeptseite"), Icon::Table, true),
             (CommandRef::new("signcover.create"), tl!("Rezept-Deckblatt"), Icon::Grid, true),
-            (CommandRef::new("arrange.frameSelection"), tl!("Auswahl einrahmen"), Icon::SignFrame, true),
-            (CommandRef::with_params("view.pane", json!({"pane":"icons","toggle":true})), tl!("Icon-Bibliothek"), Icon::Icons, desktop),
         ] {
             Button::command(command).label(label).icon(icon.id()).arrangement(Arrangement::Stacked).enabled(on).show(ui);
         }
@@ -36,6 +39,18 @@ pub(crate) fn signs(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             Button::command(settings).label(tl!("Gebärdenordner festlegen")).icon(Icon::Warning.id()).arrangement(Arrangement::Stacked).show(ui);
         }
     });
+    row.group(RibbonGroup::new("icons", tl!("Icon-Bibliothek"), Icon::Icons.id().into()), |ui| {
+        Button::command(CommandRef::with_params("view.pane", json!({"pane": "icons", "toggle": true})))
+            .label(tl!("Icon-Bibliothek"))
+            .icon(Icon::Icons.id())
+            .arrangement(Arrangement::Stacked)
+            .enabled(desktop)
+            .show(ui);
+    });
+}
+
+fn picture_button(ui: &mut Ui, label: &'static str) {
+    Button::command("app.insertPictureDialog").label(label).icon(Icon::Picture.id()).arrangement(Arrangement::Stacked).show(ui);
 }
 
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
@@ -88,7 +103,7 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
         );
     });
     row.group(RibbonGroup::new("pictures", tl!("Images"), Icon::Picture.id().into()), |ui| {
-        Button::command("app.insertPictureDialog").label(tl!("Pictures")).icon(Icon::Picture.id()).arrangement(Arrangement::Stacked).show(ui);
+        picture_button(ui, tl!("Pictures"));
         photo_album_button(app, ui);
         Button::new(tl!("Screenshot"))
             .icon(Icon::Screenshot.id())

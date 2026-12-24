@@ -395,7 +395,7 @@ pub(crate) fn adopt_outline(shape: &mut Shape) {
     }
 }
 
-fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
+pub(super) fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, command: &str, reflow: bool) -> Result<()> {
     let st = s.doc()?;
     let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(command, "Kein Folienlayout vorhanden."))?;
     place(&ctx, shape, sign, reflow);
@@ -429,8 +429,24 @@ fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     shape.sign_text = Some(sign);
 }
 
+/// Turn a scale of the whole object, which its sizes do not tell, into the width of `sign`.
+pub(super) fn unscale(s: &Session, shape: &Shape, sign: &mut SignText, command: &str) -> Result<()> {
+    let st = s.doc()?;
+    let ctx = st.current_slide().and_then(|slide| Ctx::for_slide(&st.doc, slide)).ok_or_else(|| bad(command, "Kein Folienlayout vorhanden."))?;
+    let (Some(prior), Some(x)) = (&shape.sign_text, shape.xfrm) else { return Ok(()) };
+    let drawn = deckcraft_render::sign_text::layout(&ctx, prior);
+    let (sx, sy) = (x.w / drawn.width, x.h / drawn.height);
+    if (sx - 1.0).abs() > 1e-6 {
+        sign.width = x.w.clamp(60.0, 4000.0);
+    }
+    if (sy - 1.0).abs() > 1e-6 {
+        sign.min_height *= sy;
+    }
+    Ok(())
+}
+
 /// The line width `frameWidth` asks for, which only a framed object has.
-fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
+pub(super) fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>> {
     let Some(value) = p.get("frameWidth") else { return Ok(None) };
     if !sign.framed {
         return Err(bad(command, "Schalte zuerst den Rahmen ein."));
@@ -439,7 +455,7 @@ fn frame_width(p: &Value, sign: &SignText, command: &str) -> Result<Option<f64>>
     width.map(Some).ok_or_else(|| bad(command, "Die Linienstärke muss zwischen 0,5 und 20 pt liegen."))
 }
 
-fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
+pub(super) fn set_frame_width(shape: &mut Shape, width: Option<f64>) {
     if let (Some(line), Some(width)) = (&mut shape.line, width) {
         line.width = Some(width);
     }
@@ -475,7 +491,7 @@ pub(super) fn store(doc: &mut Presentation, sel: &crate::Selection, at: SignAt, 
     Ok(())
 }
 
-fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
+pub(super) fn selected(s: &Session, p: &Value, command: &str) -> Result<ShapeId> {
     let selection = &s.doc()?.selection;
     if selection.target != Target::Slides {
         return Err(bad(command, "Gebärdentext ist auf Folien verfügbar."));
@@ -503,7 +519,7 @@ fn located(s: &Session, p: &Value, command: &str) -> Result<SignAt> {
 }
 
 /// The unlocked object at `at` and its sign text.
-fn load(s: &Session, at: SignAt, command: &str) -> Result<(Shape, SignText)> {
+pub(super) fn load(s: &Session, at: SignAt, command: &str) -> Result<(Shape, SignText)> {
     let shape = s.doc()?.shape(at.shape).filter(|sh| !sh.locked).ok_or_else(|| bad(command, "Wähle ein entsperrtes Gebärdenobjekt aus."))?;
     let missing = if at.cell.is_some() { NO_SIGN_CELL } else { "Wähle ein Gebärdenobjekt aus." };
     let sign = shape.sign_at(at.cell).ok_or_else(|| bad(command, missing))?;
@@ -599,7 +615,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         if !sign.annotations.is_empty() || p.get("dictionary").is_some() || p.get("annotations").is_some() {
             return Err(bad(CONVERT, "supply either a library folder or explicit image mappings"));
         }
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, false))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet))?;
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
@@ -609,7 +625,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"id": id, "unresolved": unresolved}))
 }
 
-fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
+pub(super) fn replace(s: &mut Session, shape: Shape, command: &str) -> Result<()> {
     s.edit(|doc, sel| {
         let target = crate::shapes_mut(doc, sel)
             .and_then(|tree| deckcraft_model::find_shape_mut(tree, shape.id))
@@ -641,7 +657,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let mut unresolved = options(&st.doc, p, &mut sign, SET)?;
     let frame_width = frame_width(p, &sign, SET)?;
     if let Some(path) = super::str_param(p, "library") {
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, true))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet))?;
     }
     if let Some(cell) = at.cell {
         put_in_cell(&mut shape, cell, sign)?;
@@ -667,7 +683,7 @@ fn set_table(s: &mut Session, id: ShapeId, p: &Value) -> Result<Value> {
     let unresolved = change_cells(s, id, SET, |doc, sign| {
         options(doc, p, sign, SET)?;
         match super::str_param(p, "library") {
-            Some(path) => super::sign_library::attach(doc, sign, path, alphabet(p, SET)?, true),
+            Some(path) => super::sign_library::attach(doc, sign, path, alphabet(p, SET)?),
             None => Ok(Vec::new()),
         }
     })?;
@@ -675,7 +691,7 @@ fn set_table(s: &mut Session, id: ShapeId, p: &Value) -> Result<Value> {
 }
 
 /// Run `change` on every sign text cell of table `id`; what it returns, each with its `cell`.
-fn change_cells(
+pub(super) fn change_cells(
     s: &mut Session,
     id: ShapeId,
     command: &str,
@@ -703,7 +719,7 @@ fn change_cells(
     })
 }
 
-fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
+pub(super) fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
     p.get("alphabet")
         .map_or(Ok(Alphabet::default()), |v| serde_json::from_value(v.clone()).map_err(|_| bad(command, "alphabet must be pms or fingeralphabet")))
 }
@@ -713,14 +729,14 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
     let path = super::str_param(p, "library").ok_or_else(|| bad(REFRESH, "Wähle einen Gebärdenordner aus."))?;
     let alphabet = alphabet(p, REFRESH)?;
     if s.doc()?.shape(id).is_some_and(|sh| matches!(sh.kind, ShapeKind::Table(_))) {
-        let unresolved = change_cells(s, id, REFRESH, |doc, sign| super::sign_library::attach(doc, sign, path, alphabet, true))?;
+        let unresolved = change_cells(s, id, REFRESH, |doc, sign| super::sign_library::attach(doc, sign, path, alphabet))?;
         return Ok(json!({"id": id, "unresolved": unresolved}));
     }
     let at = SignAt { shape: id, cell: None };
     let (_, mut sign) = load(s, at, REFRESH)?;
     let before = sign.annotations.len();
     let unresolved = s.edit(|doc, sel| {
-        let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+        let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet)?;
         if sign.annotations.len() != before {
             store(doc, sel, at, sign)?;
         }
@@ -746,7 +762,7 @@ fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
     sign.annotations.retain(|a| a.hidden || !a.pictures.is_empty());
     s.edit(|doc, sel| {
         if let Some(path) = library {
-            super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+            super::sign_library::attach(doc, &mut sign, path, alphabet)?;
         }
         if !hidden {
             show_only(&mut sign, &range);
@@ -1001,6 +1017,45 @@ mod tests {
         s.execute(SET, &json!({"text": "Peter", "annotations": []}))?;
         s.execute(REFRESH, &json!({"library": library.0, "alphabet": "fingeralphabet"}))?;
         assert_eq!(shown(&s)?, [word("Peter", "Fingeralphabet/P.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_exception_shows_its_picture_for_all_inflections_and_before_a_picture_of_that_name() -> Result<()> {
+        let library = TestLibrary::new("exceptions", &[("a/Freude.png", 1), ("Bank - Geld.png", 2), ("Bank - Sitz.png", 3)])?;
+        let file = library.0.join("gebaerden_ausnahmen.txt");
+        let failed = |e: std::io::Error| bad(CONVERT, e.to_string());
+        std::fs::write(&file, "# Notiz\r\nohne Strich\r\n").map_err(failed)?;
+        let mut s = Session::with_new();
+        let set = "signtext.setException";
+        assert_eq!(s.execute(set, &json!({"library": library.0, "word": "freut", "key": "a/Freude.png"}))?["word"], "freuen");
+        s.execute(set, &json!({"library": library.0, "word": "Bank", "key": "Bank - Geld.png"}))?;
+        s.execute(set, &json!({"library": library.0, "word": "bank", "key": "Bank - Sitz.png"}))?;
+        assert!(s.execute(set, &json!({"library": library.0, "word": "Bank", "key": "Weg.png"})).is_err());
+        assert!(s.execute(set, &json!({"library": library.0, "word": "a|b", "key": "a/Freude.png"})).is_err());
+
+        s.execute(CREATE, &json!({"text": "freuen freute gefreut Bank"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let joy = |text| word(text, "a/Freude.png");
+        assert_eq!(shown(&s)?, [joy("freuen"), joy("freute"), joy("gefreut"), word("Bank", "Bank - Sitz.png")]);
+        assert!(sign(&s)?.annotations.iter().all(|a| !a.ambiguous));
+
+        let listed = |s: &mut Session, p: Value| s.execute("signtext.exceptions", &p);
+        let all = listed(&mut s, json!({"library": library.0}))?;
+        assert_eq!(all["exceptions"].as_array().map(Vec::len), Some(2));
+        let one = listed(&mut s, json!({"library": library.0, "word": "Freut"}))?;
+        assert_eq!((&one["word"], &one["exceptions"][0]["name"]), (&json!("freuen"), &json!("Freude")));
+
+        // A picture sorted into another folder is still found; a deleted one stays in the list.
+        std::fs::rename(library.0.join("a/Freude.png"), library.0.join("Freude.png")).map_err(failed)?;
+        std::fs::remove_file(library.0.join("Bank - Sitz.png")).map_err(failed)?;
+        let all = listed(&mut s, json!({"library": library.0}))?;
+        assert!(all["exceptions"][0]["preview"].is_null() && all["exceptions"][1]["preview"].is_string());
+
+        s.execute("signtext.removeException", &json!({"library": library.0, "word": "freuen"}))?;
+        s.execute(SET, &json!({"text": "freuen Bank", "annotations": [], "library": library.0}))?;
+        assert_eq!(shown(&s)?, [word("Bank", "Bank - Geld.png")]);
+        assert!(std::fs::read_to_string(&file).map_err(failed)?.starts_with("# Notiz\nohne Strich\n"));
         Ok(())
     }
 

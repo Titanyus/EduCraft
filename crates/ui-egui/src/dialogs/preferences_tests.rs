@@ -30,7 +30,7 @@ fn open_folders(h: &mut Harness<'_, SlideApp>) {
     h.run_steps(4);
 }
 
-/// Presses the Browse button of the folder row at `index`: signs, then icons.
+/// Presses the Browse button of the folder row at `index`: the shared folder, signs, then icons.
 fn browse(h: &Harness<'_, SlideApp>, index: usize) {
     let button = h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Browse…").nth(index);
     button.expect("a Browse button for the folder").click_accesskit();
@@ -79,7 +79,7 @@ fn sign_library_folder_picker_and_preferences_share_the_saved_path() {
 
     open_folders(&mut h);
     assert!(h.query_all_by_label("Gebärdenordner").next().is_some());
-    browse(&h, 0);
+    browse(&h, 1);
     h.run_steps(5);
     assert_eq!(paths.requests()[1].kind, PickKind::Folder);
     assert_eq!(paths.requests()[1].directory.as_deref(), Some(path.as_path()));
@@ -114,7 +114,7 @@ fn the_icon_folder_of_preferences_applies_live_and_cancels() {
     );
     let before = h.state().icon_library.folder_summary();
     open_folders(&mut h);
-    browse(&h, 1);
+    browse(&h, 2);
     h.run_steps(5);
     assert_eq!(h.state().ui.icon_library_folder.as_deref(), folder.to_str());
     assert!(h.query_by_label("1 Paket gefunden").is_some());
@@ -128,6 +128,47 @@ fn the_icon_folder_of_preferences_applies_live_and_cancels() {
     h.run_steps(3);
     assert!(h.state().ui.icon_library_folder.is_none());
     assert_eq!(h.state().icon_library.folder_summary(), before);
+}
+
+/// Choosing the shared folder switches to its subfolders, except where that would hide files still kept elsewhere.
+#[test]
+fn the_shared_folder_sets_its_subfolders_without_losing_filled_ones() {
+    let root = std::env::temp_dir().join(format!("educraft-home-{}", std::process::id()));
+    let (old, home) = (root.join("alt"), root.join("EduCraft"));
+    std::fs::create_dir_all(&old).expect("a former sign folder");
+    std::fs::write(old.join("Ei.png"), b"").expect("a sign");
+    std::fs::create_dir_all(home.join("Icons")).expect("an icon folder");
+    std::fs::write(home.join("Icons").join("Tiere.wcap"), b"").expect("a package file");
+    let mut h = harness(Session::with_new(), Services::default());
+    h.state_mut().ui.sign_library = old.to_str().map(str::to_owned);
+    open_folders(&mut h);
+    set(&mut h, "homeFolder", json!(home));
+    h.run_steps(3);
+    let first = h.state().ui.clone();
+    let summary = h.state().icon_library.folder_summary();
+    let pictures_made = home.join("Bilder").is_dir();
+    if let Ok(path) = std::env::var("EDUCRAFT_SHOT") {
+        h.render().expect("a picture").save(path).expect("saved");
+    }
+
+    std::fs::copy(old.join("Ei.png"), home.join("Gebärden").join("Ei.png")).expect("the sign is copied");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Unterordner verwenden").click_accesskit();
+    h.run_steps(3);
+    let second = h.state().ui.sign_library.clone();
+    let untouched = old.join("Ei.png").is_file();
+    request(&mut h, "ui.dialog.cancel", json!({"dialog": "top"}));
+    h.run_steps(3);
+    std::fs::remove_dir_all(&root).expect("the test folder is removed");
+
+    assert_eq!(first.sign_library.as_deref(), old.to_str(), "an empty subfolder does not replace a filled folder");
+    assert_eq!(first.icon_library_folder.as_deref(), home.join("Icons").to_str());
+    assert_eq!(first.picture_library.as_deref(), home.join("Bilder").to_str());
+    assert!(pictures_made);
+    assert_eq!(summary, "1 Paket gefunden");
+    assert_eq!(second.as_deref(), home.join("Gebärden").to_str());
+    assert!(untouched, "nothing is moved");
+    assert_eq!(h.state().ui.sign_library.as_deref(), old.to_str(), "Cancel restores the former folder");
+    assert!(h.state().ui.home_folder.is_none());
 }
 
 /// Omitting any editing setting from the live writer or the opening snapshot loses either its preview or its rollback.

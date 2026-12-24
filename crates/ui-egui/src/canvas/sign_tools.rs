@@ -7,6 +7,7 @@ use craft::ui::contract::{Bind, FieldLayout, GlyphLabel, LabelKind, Props as _, 
 use craft::ui::form::Field;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{UnitKind, Word};
+use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::text::{NumberField, StepArrows, TextField};
 use deckcraft_engine::{Mods, PointerEvent, PointerKind};
 use deckcraft_geom::{Affine, Point};
@@ -16,6 +17,7 @@ use serde_json::json;
 
 use crate::SlideApp;
 use crate::icons::Icon;
+use crate::ribbon::home::{SignPaint, sign_frame_color, sign_text_tools};
 
 const LOOKUP: &str = "educraft.sign-lookup";
 /// The width of the sign tools: two value fields side by side.
@@ -29,11 +31,28 @@ struct Target {
 }
 
 #[derive(Clone)]
-struct Choice {
-    key: String,
-    name: String,
-    current: bool,
-    preview: Option<TextureHandle>,
+pub(crate) struct Choice {
+    pub key: String,
+    pub name: String,
+    pub current: bool,
+    pub preview: Option<TextureHandle>,
+}
+
+/// The word an exception is kept under and the picture it shows, if there is one.
+#[derive(Clone)]
+struct Pinned {
+    word: String,
+    key: Option<String>,
+}
+
+/// What a click among the pictures asks for.
+enum Pick {
+    /// The picture for this place only.
+    Here(String),
+    /// The picture for the word from now on.
+    Always(String),
+    /// No longer for the word from now on.
+    Forget,
 }
 
 type CellAt = Option<(usize, usize)>;
@@ -58,17 +77,21 @@ struct Choices {
     options: Vec<Choice>,
     error: Option<String>,
     search: Search,
+    /// Just opened: the search field takes the focus.
+    opening: bool,
+    /// `None` without a sign folder to keep exceptions in.
+    pinned: Option<Pinned>,
 }
 
 /// The search field of the choices and what it found.
 #[derive(Clone, Default)]
-struct Search {
-    query: String,
+pub(crate) struct Search {
+    pub query: String,
     /// The query `hits` belong to.
     done: String,
     /// When the query was last typed at.
-    typed: f64,
-    hits: Vec<Choice>,
+    pub typed: f64,
+    pub hits: Vec<Choice>,
 }
 
 fn shape_transform(shapes: &[Shape], id: ShapeId, parent: Affine, depth: usize) -> Option<Affine> {
@@ -94,6 +117,65 @@ fn shape_transform(shapes: &[Shape], id: ShapeId, parent: Affine, depth: usize) 
 fn screen_rect(rect: deckcraft_geom::Rect, transform: Affine, space: &CanvasSpace) -> Rect {
     let b = transform.transform_rect_bbox(rect);
     Rect::from_two_pos(space.view.to_screen(Point::new(b.x0, b.y0)), space.view.to_screen(Point::new(b.x1, b.y1)))
+}
+
+/// A rectangle of the slide as it stands on screen, turned with its object.
+#[derive(Clone, Copy)]
+struct Turned {
+    center: Pos2,
+    size: Vec2,
+    /// Clockwise, in radians.
+    angle: f32,
+}
+
+impl Turned {
+    fn new(rect: deckcraft_geom::Rect, transform: Affine, space: &CanvasSpace) -> Self {
+        let at = |x, y| space.view.to_screen(transform * Point::new(x, y));
+        let origin = at(rect.x0, rect.y0);
+        let (across, down) = (at(rect.x1, rect.y0) - origin, at(rect.x0, rect.y1) - origin);
+        // Text stays readable in a mirrored object, so only the way down tells the turn.
+        Self {
+            center: origin + (across + down) / 2.0,
+            size: Vec2::new(across.length(), down.length()),
+            angle: down.angle() - std::f32::consts::FRAC_PI_2,
+        }
+    }
+
+    /// The rectangle before it is turned about its centre.
+    fn upright(&self) -> Rect {
+        Rect::from_center_size(self.center, self.size)
+    }
+
+    /// Where a point of `upright` stands on screen.
+    fn place(&self, at: Pos2) -> Pos2 {
+        self.center + egui::emath::Rot2::from_angle(self.angle) * (at - self.center)
+    }
+
+    fn bounds(&self) -> Rect {
+        let upright = self.upright();
+        Rect::from_points(&[upright.left_top(), upright.right_top(), upright.right_bottom(), upright.left_bottom()].map(|at| self.place(at)))
+    }
+
+    /// The part that takes clicks. Click areas cannot be turned, so this is the bounding box shrunk
+    /// until it lies inside and leaves the clicks beside the rectangle to its neighbours.
+    fn click_area(&self) -> Rect {
+        let bounds = self.bounds().size();
+        let (sin, cos) = (self.angle.sin().abs(), self.angle.cos().abs());
+        let needed = Vec2::new(bounds.x * cos + bounds.y * sin, bounds.x * sin + bounds.y * cos);
+        let shrink = (self.size / needed.max(Vec2::splat(f32::EPSILON))).min_elem();
+        Rect::from_center_size(self.center, bounds * shrink)
+    }
+
+    fn frame(&self, painter: &egui::Painter, fill: egui::Color32, stroke: egui::Stroke) {
+        painter.add(egui::epaint::RectShape::new(self.upright(), 4.0, fill, stroke, egui::StrokeKind::Inside).with_angle(self.angle));
+    }
+
+    /// `text` with its `align` point at `at`, a point of `upright`.
+    fn text(&self, painter: &egui::Painter, at: Pos2, align: egui::Align2, text: String, font: egui::FontId, color: egui::Color32) {
+        let galley = painter.layout_no_wrap(text, font, color);
+        let corner = self.place(align.anchor_size(at, galley.size()).min);
+        painter.add(egui::epaint::TextShape::new(corner, galley, color).with_angle(self.angle));
+    }
 }
 
 fn anchored(rect: Rect, room: Rect, width: f32, height: f32) -> Pos2 {
@@ -285,22 +367,43 @@ fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, cell: CellAt, range
     } else {
         Err(tl!("Wähle zuerst einen Gebärdenordner aus.").into())
     };
-    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default() };
+    let pinned = text.get(range.clone()).and_then(|word| pinned(app, word));
+    let mut popup =
+        Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default(), opening: true, pinned };
     match result {
-        Ok(values) => popup.options = choices(ui, &values),
+        Ok(values) => popup.options = choices(ui.ctx(), &values),
         Err(error) => popup.error = Some(error),
     }
     popup
 }
 
-fn choices(ui: &Ui, values: &serde_json::Value) -> Vec<Choice> {
+fn pinned(app: &mut SlideApp, word: &str) -> Option<Pinned> {
+    let params = app.with_sign_library(json!({"word": word}))?;
+    let found = app.run("signtext.exceptions", params).ok()?;
+    let key = found["exceptions"][0]["key"].as_str().map(str::to_owned);
+    Some(Pinned { word: found["word"].as_str()?.to_owned(), key })
+}
+
+/// The pin that keeps the picture `name` for the word; `true` when clicked.
+fn pin_button(ui: &mut Ui, pinned: &Pinned, choice: &Choice) -> Option<Pick> {
+    let on = pinned.key.as_ref() == Some(&choice.key);
+    let label = format!("{} „{}“: {}", tl!("Immer zeigen für"), pinned.word, choice.name);
+    IconButton::new(Icon::Pin.id())
+        .label(label)
+        .selected(on)
+        .show(ui)
+        .clicked()
+        .then(|| if on { Pick::Forget } else { Pick::Always(choice.key.clone()) })
+}
+
+pub(crate) fn choices(ctx: &egui::Context, values: &serde_json::Value) -> Vec<Choice> {
     let choice = |value: &serde_json::Value| {
         let key = value["key"].as_str()?;
         let preview =
             value["preview"].as_str().and_then(deckcraft_engine::cmd::base64_decode).and_then(|bytes| deckcraft_render::decode_image(&bytes)).map(
                 |rgba| {
                     let img = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-                    ui.ctx().load_texture("sign alternative", img, egui::TextureOptions::LINEAR)
+                    ctx.load_texture("sign alternative", img, egui::TextureOptions::LINEAR)
                 },
             );
         let name = value["name"].as_str().unwrap_or(key);
@@ -310,25 +413,30 @@ fn choices(ui: &Ui, values: &serde_json::Value) -> Vec<Choice> {
 }
 
 /// Search once typing rests for a moment, so a fast typist does not wait for every letter.
-fn update_search(app: &mut SlideApp, ui: &Ui, search: &mut Search, folder: impl FnOnce(&SlideApp, serde_json::Value) -> Option<serde_json::Value>) {
+pub(crate) fn update_search(
+    app: &mut SlideApp,
+    ctx: &egui::Context,
+    search: &mut Search,
+    folder: impl FnOnce(&SlideApp, serde_json::Value) -> Option<serde_json::Value>,
+) {
     const REST: f64 = 0.12;
     if search.query == search.done {
         return;
     }
-    let wait = search.typed + REST - ui.input(|input| input.time);
+    let wait = search.typed + REST - ctx.input(|input| input.time);
     if wait > 0.0 {
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
         return;
     }
     search.done.clone_from(&search.query);
     search.hits = folder(app, json!({"query": search.query, "limit": 3}))
         .and_then(|params| app.run("signtext.search", params).ok())
-        .map(|values| choices(ui, &values))
+        .map(|values| choices(ctx, &values))
         .unwrap_or_default();
 }
 
-/// The window with the best hits, beside the choices; the key of the picture clicked.
-fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect) -> (Rect, Option<String>) {
+/// The window with the best hits, beside the choices, and what was clicked; `pinned` adds the pins.
+fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect, pinned: Option<&Pinned>) -> (Rect, Option<Pick>) {
     const WIDTH: f32 = 330.0;
     let x = if beside.right() + 6.0 + WIDTH <= room.right() { beside.right() + 6.0 } else { (beside.left() - 6.0 - WIDTH).max(room.left()) };
     let mut picked = None;
@@ -352,7 +460,14 @@ fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect) -> (Rect, Optio
                             let response = ui.add_sized([92.0, 92.0], button);
                             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &hit.name));
                             if response.clicked() {
-                                picked = Some(hit.key.clone());
+                                picked = Some(Pick::Here(hit.key.clone()));
+                            }
+                            if let Some(pinned) = pinned {
+                                let size = Vec2::splat(24.0);
+                                let corner = Rect::from_min_size(response.rect.right_top() + Vec2::new(-size.x - 2.0, 2.0), size);
+                                ui.painter().rect_filled(corner, 4.0, ui.visuals().window_fill);
+                                let mut over = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+                                picked = pin_button(&mut over, pinned, hit).or(picked.take());
                             }
                             ui.add(egui::Label::new(&hit.name).truncate());
                         });
@@ -384,6 +499,8 @@ impl Setting {
     fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
         let name = Word::plain(crate::i18n::t(self.label));
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name).layout(FieldLayout::Inside);
+        // Whole numbers only. A fraction the text brought along shows until the value is changed.
+        let decimals = if ui.input(|input| input.pointer.primary_down()) || self.value.fract().abs() < 1e-6 { 0 } else { 2 };
         let shown = ui.allocate_ui(Vec2::new(90.0, 24.0), |ui| {
             Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
                 NumberField::new(name, Bind::given(Some(self.value)))
@@ -392,6 +509,8 @@ impl Setting {
                     .scrub_step(self.drag)
                     .scrub_by_label()
                     .unit_kind(self.unit)
+                    .commit_decimals(0)
+                    .max_decimals(decimals)
                     .step_arrows(StepArrows::Trailing)
                     .sizing(Sizing::FillWidth)
                     .show(ui)
@@ -405,7 +524,7 @@ impl Setting {
         *live |= dragged;
         let cancelled = matches!(events.last(), Some(EditEvent::Cancel { .. }));
         let new = if dragged || cancelled { events.value() } else { events.committed() };
-        new.copied().flatten().filter(|new| (new - self.value).abs() > 1e-9)
+        new.copied().flatten().map(f64::round).filter(|new| (new - self.value).abs() > 1e-9)
     }
 }
 
@@ -422,12 +541,14 @@ fn row_memory(target: Target) -> Id {
     Id::unique(("educraft.sign-row", target))
 }
 
-/// The buttons that add and remove table rows; the command clicked and the row it is for.
-fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
+/// The buttons that add and remove table rows, and the colour of its lines; the command clicked and the row it is for.
+fn row_tools(app: &mut SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
     let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
     ui.ctx().data_mut(|data| data.insert_temp(row_memory(target), row));
     let mut clicked = None;
-    ui.horizontal(|ui| {
+    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
         ui.label(format!("{} {}", tl!("Zeile"), row + 1));
         let buttons = [
             (Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true),
@@ -439,8 +560,15 @@ fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option
                 clicked = Some((command, row));
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
     });
     clicked
+}
+
+/// What the background colour of table `target` goes to: the cells selected in it, else `tile`.
+fn tile_paint(app: &SlideApp, target: Target, tile: Vec<(usize, usize)>) -> SignPaint {
+    let selected = app.session.active().and_then(|st| st.selection.cells).is_some_and(|(id, ..)| id == target.shape);
+    SignPaint::Cells(target.shape, (!selected).then_some(tile))
 }
 
 /// Where the field last used in cover `target` is kept.
@@ -510,11 +638,23 @@ fn change_fields(app: &mut SlideApp, ui: &Ui, target: Target, command: &str, mut
 }
 
 /// Sizes of the cover: of all fields, or of the heading while that is in use.
-fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mut serde_json::Value, live: &mut bool) {
+fn cover_look(
+    app: &mut SlideApp,
+    ui: &mut Ui,
+    target: Target,
+    texts: &[Shown],
+    current: (usize, usize),
+    change: &mut serde_json::Value,
+    live: &mut bool,
+) {
     let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
     let heading = look.arrangement != SignArrangement::Card;
     change["heading"] = json!(heading);
-    ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
+    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
+    });
     let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
         let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
         if let Some(percent) = setting.show(ui, live) {
@@ -530,8 +670,39 @@ fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mu
     let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
     let setting =
         Setting { icon: Icon::FontGrow, label: "Schriftgröße", value: size, range: 1.0..=4000.0, step: 1.0, drag: 0.25, unit: UnitKind::Points };
-    if let Some(size) = setting.show(ui, live) {
-        change["size"] = json!(size);
+    ui.horizontal(|ui| {
+        if let Some(size) = setting.show(ui, live) {
+            change["size"] = json!(size);
+        }
+        ui.spacing_mut().item_spacing.x = 0.0;
+        layer_buttons(app, ui, target);
+        reset_rotation(app, ui, target);
+    });
+}
+
+/// The buttons that move the object one layer up or down among the objects of the slide.
+fn layer_buttons(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    let place = app.session.active().and_then(|st| {
+        let place = st.shapes().iter().position(|shape| shape.id == target.shape)?;
+        Some((place, st.shapes().len()))
+    });
+    // Inside a group its place is not known here, and the command takes care of the ends.
+    let (raise, lower) = place.map_or((true, true), |(place, count)| (place + 1 < count, place > 0));
+    for (icon, name, command, enabled) in [
+        (Icon::BringForward, tl!("Eine Ebene nach vorn"), "arrange.bringForward", raise),
+        (Icon::SendBackward, tl!("Eine Ebene nach hinten"), "arrange.sendBackward", lower),
+    ] {
+        if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
+            let _ = app.run(command, json!({"ids": [target.shape]}));
+        }
+    }
+}
+
+/// The button that turns the object back upright.
+fn reset_rotation(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    let turned = app.session.active().and_then(|st| st.shape(target.shape)?.xfrm).is_some_and(|x| x.rot != 0.0);
+    if IconButton::new(Icon::RotateReset.id()).label(tl!("Drehwinkel auf 0° zurücksetzen")).enabled(turned).show(ui).clicked() {
+        let _ = app.run("shape.rotate", json!({"ids": [target.shape], "deg": 0}));
     }
 }
 
@@ -584,17 +755,17 @@ fn show_picture_choice(app: &mut SlideApp, ui: &Ui, field: Option<(Rect, String)
         params["library"] = json!(folder);
         params
     };
-    update_search(app, ui, &mut choice.search, |_, params| Some(in_folder(params)));
+    update_search(app, ui.ctx(), &mut choice.search, |_, params| Some(in_folder(params)));
     let mut hits = Rect::NOTHING;
     let mut picked = None;
     if !choice.search.done.trim().is_empty() && !choice.search.query.trim().is_empty() {
-        (hits, picked) = show_hits(ui, &choice.search, shown.response.rect, room);
+        (hits, picked) = show_hits(ui, &choice.search, shown.response.rect, room, None);
     }
     let address = json!({"id": choice.shape, "cell": [choice.cell.0, choice.cell.1]});
     if own {
         app.pick_and_run("picture", "signtable.picture", address);
         close = true;
-    } else if let Some(key) = picked {
+    } else if let Some(Pick::Here(key)) = picked {
         let mut params = in_folder(address);
         params["key"] = json!(key);
         close |= app.run("signtable.picture", params).is_ok();
@@ -655,7 +826,7 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
                 for (r, c, rect) in deckcraft_render::table_cell_rects(table, &heights) {
                     let Some(sign) = table.cell(r, c).and_then(|cell| cell.sign_text.as_ref()) else { continue };
                     if sign.text.is_empty() && typing != Some((r, c)) {
-                        empty.push((screen_rect(rect, transform, space), sign.arrangement == SignArrangement::Card));
+                        empty.push((Turned::new(rect, transform, space), sign.arrangement == SignArrangement::Card));
                     }
                 }
             }
@@ -665,13 +836,14 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
                 {
                     let selected = st.selection.shapes == [shape.id];
                     let field = fields.iter().position(|field| *field == (r, c)).map(|field| (field, cell.plain_text()));
-                    cells.push((shape.id, r, c, screen_rect(rect, transform, space), picture.media.is_some(), selected, field));
+                    cells.push((shape.id, r, c, Turned::new(rect, transform, space), picture.media.is_some(), selected, field));
                 }
             }
         });
     }
     let room = ui.clip_rect().intersect(space.view.rect);
-    for (rect, card) in empty {
+    for (turned, card) in empty {
+        let rect = turned.upright();
         let font = egui::TextStyle::Body.resolve(ui.style());
         let painter = ui.painter().with_clip_rect(room);
         let (at, align, hint) = if card {
@@ -679,16 +851,16 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
         } else {
             (rect.left_center() + Vec2::new(8.0, 0.0), egui::Align2::LEFT_CENTER, tl!("Überschrift eingeben"))
         };
-        painter.text(at, align, hint, font, ui.visuals().weak_text_color());
+        turned.text(&painter, at, align, hint.to_string(), font, ui.visuals().weak_text_color());
     }
     let choosing = ui.ctx().data(|data| data.get_temp::<PictureChoice>(Id::unique(PICTURE_CHOICE)));
     let chosen = choosing.and_then(|choice| {
         let (.., rect, _, _, field) = cells.iter().find(|(id, r, c, ..)| *id == choice.shape && (*r, *c) == choice.cell)?;
-        Some((*rect, field.as_ref()?.1.clone()))
+        Some((rect.bounds(), field.as_ref()?.1.clone()))
     });
     show_picture_choice(app, ui, chosen, room);
-    for (id, r, c, rect, filled, selected, field) in cells {
-        let area = rect.intersect(room);
+    for (id, r, c, turned, filled, selected, field) in cells {
+        let area = turned.click_area().intersect(room);
         if !area.is_positive() || (filled && !selected) {
             continue;
         }
@@ -702,20 +874,21 @@ pub(super) fn show_cell_pictures(app: &mut SlideApp, ui: &Ui, space: &CanvasSpac
         let visuals = ui.style().interact(&response);
         if !filled {
             let painter = ui.painter().with_clip_rect(room);
-            painter.rect(rect, 4.0, ui.visuals().faint_bg_color, visuals.fg_stroke, egui::StrokeKind::Inside);
-            painter.text(
-                rect.center(),
+            turned.frame(&painter, ui.visuals().faint_bg_color, visuals.fg_stroke);
+            turned.text(
+                &painter,
+                turned.center,
                 egui::Align2::CENTER_CENTER,
                 if field.is_some() { format!("+ {}", tl!("Bild")) } else { format!("+ {name}") },
                 egui::TextStyle::Button.resolve(ui.style()),
                 ui.visuals().strong_text_color(),
             );
         } else if response.hovered() || response.has_focus() {
-            ui.painter().with_clip_rect(room).rect_stroke(rect, 4.0, visuals.fg_stroke, egui::StrokeKind::Inside);
+            turned.frame(&ui.painter().with_clip_rect(room), egui::Color32::TRANSPARENT, visuals.fg_stroke);
         }
         let address = json!({"id": id, "cell": [r, c]});
         if filled {
-            let corner = Rect::from_center_size(rect.right_top() + Vec2::new(-12.0, 12.0), Vec2::splat(20.0));
+            let corner = Rect::from_center_size(turned.place(turned.upright().right_top() + Vec2::new(-12.0, 12.0)), Vec2::splat(20.0));
             let clear = ui.interact(corner, Id::unique(("sign-cell-clear", id, r, c)), Sense::click());
             let painter = ui.painter().with_clip_rect(room);
             painter.circle(corner.center(), 9.0, ui.visuals().window_fill, ui.style().interact(&clear).fg_stroke);
@@ -779,7 +952,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
             signs: layout.signs.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect(),
         };
         let texts: Vec<_> = laid_out(&ctx, shape, transform).into_iter().map(on_screen).collect();
-        let rows = if let ShapeKind::Table(table) = &shape.kind { Some(table.n_rows()) } else { None };
+        let rows = if let ShapeKind::Table(table) = &shape.kind { Some((table.n_rows(), table.n_cols())) } else { None };
         let cover = cover_table(shape).map(field_cells);
         Some((
             Target { document: st.uid, slide: slide.id, shape: *id },
@@ -833,31 +1006,55 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     cover_cell = Some(current);
                     field_change = field_tools(ui, cover, current);
                     ui.separator();
-                    crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
-                    cover_look(ui, &texts, current, &mut cover_change, &mut live);
+                    sign_text_tools(app, ui, TOOLS_WIDTH, &tile_paint(app, target, vec![current]));
+                    cover_look(app, ui, target, &texts, current, &mut cover_change, &mut live);
                     return;
                 }
-                if let Some(rows) = rows {
+                let paint = if let Some((rows, columns)) = rows {
                     row_change = row_tools(app, ui, target, rows);
+                    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
+                    // The picture and the sentence of a row are one tile.
+                    tile_paint(app, target, (0..columns).map(|column| (row, column)).collect())
                 } else {
                     let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
                     ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
                             app.open_dialog("signText", json!({"shapeId": target.shape}));
                         }
                         if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(look.framed).show(ui).clicked() {
                             change["framed"] = json!(!look.framed);
                         }
+                        if look.framed {
+                            sign_frame_color(app, ui, target.shape, false);
+                        }
+                        ui.add(egui::Separator::default().spacing(10.0));
+                        super::sign_presets::button(app, ui, target.shape);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                            reset_rotation(app, ui, target);
                         });
                     });
-                }
+                    SignPaint::Object(target.shape)
+                };
                 ui.separator();
-                crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
+                sign_text_tools(app, ui, TOOLS_WIDTH, &paint);
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                ui.horizontal(|ui| {
+                    // The four buttons of a recipe page just fit.
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    ui.add_space(2.0);
+                    layer_buttons(app, ui, target);
+                    // A table's first row is full of its row buttons.
+                    if rows.is_some() {
+                        super::sign_presets::button(app, ui, target.shape);
+                        reset_rotation(app, ui, target);
+                    } else if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
+                        app.open_dialog("signExceptions", json!({}));
+                    }
+                });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
                     if let Some(percent) = setting.show(ui, &mut live) {
@@ -879,7 +1076,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if let Some(radius) = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
                             change["cornerRadius"] = json!(radius);
                         }
-                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 0.5..=20.0, 0.5, 0.1).show(ui, &mut live) {
+                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1).show(ui, &mut live) {
                             change["frameWidth"] = json!(width);
                         }
                     });
@@ -982,7 +1179,8 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let anchor = words.iter().find(|(range, _)| range == &popup.range).map_or(frame, |(_, rect)| *rect);
     // Escape first empties the search field.
     let mut close = popup.search.query.is_empty() && ui.input(|events| events.key_pressed(egui::Key::Escape));
-    let mut replace = None;
+    let mut pick = None;
+    let mut overview = false;
     // The eye also takes away the cross of a word that needs no sign.
     let visible = !annotation(sign, &popup.range).is_some_and(|a| a.hidden);
     let mut hide = None;
@@ -1004,6 +1202,9 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if IconButton::new(icon.id()).label(name).show(ui).clicked() {
                             hide = Some(visible);
                         }
+                        if popup.pinned.is_some() {
+                            overview = IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked();
+                        }
                     });
                 });
                 if let Some(error) = &popup.error {
@@ -1014,7 +1215,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 if app.ui.sign_library.is_some() {
                     let name = tl!("Gebärden suchen");
                     let before = popup.search.query.clone();
-                    TextField::search(name, Bind::bound(&mut popup.search.query)).placeholder(name).sizing(Sizing::FillWidth).show(ui);
+                    let mut field = TextField::search(name, Bind::bound(&mut popup.search.query)).placeholder(name).sizing(Sizing::FillWidth);
+                    if std::mem::take(&mut popup.opening) {
+                        field = field.request_focus(FocusRequest::Take);
+                    }
+                    field.show(ui);
                     if popup.search.query != before {
                         popup.search.typed = ui.input(|input| input.time);
                     }
@@ -1046,19 +1251,24 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         } else {
                             egui::Button::new(&option.name)
                         };
-                        if ui.add(button.selected(option.current)).clicked() {
-                            replace = Some(option.key.clone());
-                        }
+                        ui.horizontal(|ui| {
+                            if let Some(pinned) = &popup.pinned {
+                                pick = pin_button(ui, pinned, option).or(pick.take());
+                            }
+                            if ui.add(button.selected(option.current).truncate()).clicked() {
+                                pick = Some(Pick::Here(option.key.clone()));
+                            }
+                        });
                     }
                 });
             });
         });
-    update_search(app, ui, &mut popup.search, SlideApp::with_sign_library);
+    update_search(app, ui.ctx(), &mut popup.search, SlideApp::with_sign_library);
     let mut hits = Rect::NOTHING;
     if !popup.search.done.trim().is_empty() && !popup.search.query.trim().is_empty() {
-        let (rect, picked) = show_hits(ui, &popup.search, shown.response.rect, room);
+        let (rect, picked) = show_hits(ui, &popup.search, shown.response.rect, room, popup.pinned.as_ref());
         hits = rect;
-        replace = replace.or(picked);
+        pick = pick.or(picked);
     }
     let in_hits = ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| hits.contains(at));
     let mut word = address(target, *cell);
@@ -1069,12 +1279,29 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         params["index"] = json!(index);
         let _ = app.run("signtext.removeSign", params);
     }
-    if let Some(key) = replace
-        && let Some(mut params) = app.with_sign_library(word.clone())
-    {
-        params["key"] = json!(key);
-        params["add"] = json!(popup.add);
-        close |= app.run("signtext.replaceSign", params).is_ok();
+    if overview {
+        app.open_dialog("signExceptions", json!({}));
+        close = true;
+    }
+    match pick {
+        Some(Pick::Here(key)) => close |= replace(app, &word, &key, popup.add).is_ok(),
+        Some(Pick::Always(key)) => {
+            match pin(app, target, &word, popup.pinned.as_ref().map(|pinned| pinned.word.as_str()).unwrap_or_default(), &key) {
+                Ok(()) => close = true,
+                Err(error) => popup.error = Some(error),
+            }
+        }
+        Some(Pick::Forget) => {
+            if let Some(pinned) = &mut popup.pinned
+                && let Some(params) = app.with_sign_library(json!({"word": pinned.word}))
+            {
+                match app.run("signtext.removeException", params) {
+                    Ok(_) => pinned.key = None,
+                    Err(error) => popup.error = Some(error),
+                }
+            }
+        }
+        None => {}
     }
     if let Some(hidden) = hide {
         let mut params = app.with_sign_library(word.clone()).unwrap_or(word);
@@ -1086,4 +1313,23 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     } else if !opened {
         ui.ctx().data_mut(|d| d.insert_temp(memory, popup));
     }
+}
+
+/// Show the picture `key` at `word`, beside the others there if `add`.
+fn replace(app: &mut SlideApp, word: &serde_json::Value, key: &str, add: bool) -> Result<(), String> {
+    let mut params = app.with_sign_library(word.clone()).ok_or(tl!("Wähle zuerst einen Gebärdenordner aus."))?;
+    params["key"] = json!(key);
+    params["add"] = json!(add);
+    app.run("signtext.replaceSign", params).map(|_| ())
+}
+
+/// Keep the picture `key` for `term` and show it, also at the other places of the object that had none.
+fn pin(app: &mut SlideApp, target: Target, word: &serde_json::Value, term: &str, key: &str) -> Result<(), String> {
+    let params = app.with_sign_library(json!({"word": term, "key": key, "exact": true})).ok_or(tl!("Wähle zuerst einen Gebärdenordner aus."))?;
+    app.run("signtext.setException", params)?;
+    replace(app, word, key, false)?;
+    if let Some(params) = app.with_sign_library(json!({"id": target.shape})) {
+        app.run("signtext.refresh", params)?;
+    }
+    Ok(())
 }

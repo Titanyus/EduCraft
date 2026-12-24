@@ -24,6 +24,7 @@ mod frame;
 mod input;
 mod keys;
 mod playback;
+mod sign_fill;
 
 pub(crate) use commands::GRID_SPACING_RANGE;
 pub(crate) use control::AgentInput;
@@ -131,7 +132,6 @@ impl SlideApp {
         let (store, report) = craft::settings::SettingsStore::open_with(options);
         // PLAN: assumed DeckSettings { ui: UiState, prefs: Prefs } (shell-w12)
         let saved = store.get().clone().sanitized();
-        let icon_library = crate::panels::icon_library::Library::new(icon_folder, saved.ui.icon_library_folder.as_deref());
         let mut session = Session::default();
         session.prefs = saved.prefs;
         let catalog = catalog::build(&session, 1).map_err(AppError::Catalog)?;
@@ -139,6 +139,8 @@ impl SlideApp {
         let wake = craft::host::Wake::new(move || wake_ctx.request_repaint());
         let intake = intake.or_else(|| Some(craft::platform::open::FileIntake::new(wake.clone()).0));
         let notices = craft::ui::notices::NoticeCenter::new().wake(wake.clone());
+        let icon_library =
+            crate::panels::icon_library::Library::new(icon_folder, saved.ui.icon_library_folder.as_deref(), host.jobs_shared().clone(), wake.clone());
         let squiggles = crate::squiggles::Squiggles::new(host.jobs_shared().clone(), wake.clone());
         #[cfg(not(target_arch = "wasm32"))]
         // PLAN: assumed OpeningJobs::new(Arc<dyn Jobs>, Wake) -> OpeningJobs (shell-w3)
@@ -184,6 +186,8 @@ impl SlideApp {
             last_fill: json!("accent1"),
             last_outline: json!("tx1"),
             last_font_color: None,
+            last_sign_background: None,
+            last_sign_frame: None,
             table_pen: json!({"width": 1.0}),
             session,
             services: Services::default(),
@@ -475,6 +479,7 @@ impl SlideApp {
         self.sync_backstage();
         self.keyboard(&ctx);
         self.sync_backstage();
+        self.fill_missing_signs(&ctx);
         // The preview clock reads the frame's time once, in the pass that receives the frame's input; a rerun pass of
         // the same frame shows the same moment.
         if self.show.is_some() {

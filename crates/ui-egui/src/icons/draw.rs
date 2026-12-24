@@ -491,6 +491,18 @@ fn draw_insert_to_design(p: &Pen, icon: Icon) -> bool {
             p.seg((7.0, 10.0), (17.0, 10.0), K);
             p.seg((7.0, 14.5), (14.0, 14.5), K);
         }
+        I::SignPreset => {
+            for (y, knob, color) in [(5.5, 15.5, B), (12.0, 8.5, O), (18.5, 13.5, B)] {
+                p.seg((3.0, y), (21.0, y), K);
+                p.circle((knob, y), 2.4, color, N);
+            }
+        }
+        I::SignExceptions => {
+            for y in [5.0, 12.0, 19.0] {
+                p.seg((2.0, y), (10.0, y), K);
+                p.rect((14.5, y - 2.4, 21.5, y + 2.4), 0.8, t(O), O);
+            }
+        }
         I::CornerRadius => {
             p.line(&[(3.5, 21.0), (3.5, 14.5)], K);
             p.line(&[(14.5, 3.5), (21.0, 3.5)], K);
@@ -1003,6 +1015,10 @@ fn draw_arrange_to_media(p: &Pen, icon: Icon) -> bool {
         I::Rotate => {
             p.rect((9.0, 9.0, 15.0, 15.0), 0.8, t(B), B);
             p.arc_arrow((12.0, 12.0), 8.5, -70.0, 220.0, K);
+        }
+        I::RotateReset => {
+            p.arc_arrow((12.0, 12.0), 9.0, 250.0, -40.0, K);
+            p.ellipse((12.0, 12.0), 2.6, 4.0, N, B);
         }
 
         // ----- Picture -----

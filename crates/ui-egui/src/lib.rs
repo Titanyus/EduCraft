@@ -213,6 +213,10 @@ pub struct SlideApp {
     pub last_outline: Value,
     /// The last colour picked from Font Color's menu, which its button applies again; `None` until one is picked.
     pub last_font_color: Option<deckcraft_model::ColorRef>,
+    /// The background colour last picked in the sign tools.
+    pub last_sign_background: Option<deckcraft_model::ColorRef>,
+    /// The frame colour last picked in the sign tools.
+    pub last_sign_frame: Option<deckcraft_model::ColorRef>,
     /// Table border pen parameters for `table.borders`.
     pub table_pen: Value,
     /// The open presentations and their engine state.

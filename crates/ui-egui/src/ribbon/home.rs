@@ -13,6 +13,7 @@ use craft::ui::runtime::commands::{self, CommandRef};
 use craft::ui::runtime::env::{Env, Overrides, Word, with_env};
 use craft::ui::style::DataColor;
 use craft::ui::text::{NumberField, NumberPick, PresetClick};
+use deckcraft_model::ShapeId;
 use egui::{Color32, Ui};
 use serde_json::{Value, json};
 
@@ -260,39 +261,137 @@ impl TextColor {
 }
 
 fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor, signs: bool) {
-    let (key, label, command, icon, color, none) = match target {
-        TextColor::Highlight => (
-            HIGHLIGHT_KEY,
-            if signs { "Textmarkerfarbe" } else { "Text Highlight Color" },
-            "format.highlight",
-            Icon::Highlight,
-            Color32::YELLOW,
-            Some(if signs { "Keine Farbe" } else { tl!("No Color") }),
-        ),
-        TextColor::Font => {
-            (FONT_COLOR_KEY, if signs { "Schriftfarbe" } else { "Font Color" }, "format.color", Icon::FontColor, Color32::from_rgb(0xC0, 0, 0), None)
-        }
-    };
     // Font Color's button applies the colour last picked from its menu, and its bar shows that colour.
-    let last = match target {
-        TextColor::Font => app.last_font_color.clone(),
-        TextColor::Highlight => None,
+    let split = match target {
+        TextColor::Highlight => ColorSplit {
+            key: HIGHLIGHT_KEY,
+            label: tl!("Text Highlight Color"),
+            command: "format.highlight",
+            params: json!({}),
+            icon: Icon::Highlight,
+            last: None,
+            first: Color32::YELLOW,
+            none: Some(tl!("No Color")),
+        },
+        TextColor::Font => ColorSplit {
+            key: FONT_COLOR_KEY,
+            label: if signs { tl!("Schriftfarbe") } else { tl!("Font Color") },
+            command: "format.color",
+            params: json!({}),
+            icon: Icon::FontColor,
+            last: app.last_font_color.clone(),
+            first: FIRST_COLOR,
+            none: None,
+        },
     };
-    let scheme = app.slide_color_scheme();
-    let color = last.as_ref().map_or(color, |c| crate::theme::to_color32(c.resolve(&scheme, None)));
-    let param = last.as_ref().map_or_else(|| json!(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b())), cref_param);
-    SplitButton::<()>::command(
-        CommandRef::with_params(command, json!({"color": param})),
-        SplitMenu::Body(Box::new(|ui, cx| {
-            if let Some(pick) = color_menu(app, ui, cx, key, none) {
-                target.apply(app, pick);
-            }
-        })),
-    )
-    .label(Word::plain(tl!(label)))
-    .icon(IconSpec::from(icon.id()).with_mark(IconMark::bar(DataColor::new(color))))
-    .icon_only()
-    .show(ui);
+    if let Some(pick) = split.show(app, ui) {
+        target.apply(app, pick);
+    }
+}
+
+/// The colour a font or frame button applies before one was picked.
+const FIRST_COLOR: Color32 = Color32::from_rgb(0xC0, 0, 0);
+
+/// A button that applies the colour its bar shows, with a menu of colours beside it.
+struct ColorSplit {
+    key: &'static str,
+    label: &'static str,
+    command: &'static str,
+    /// The parameters of `command` without its `color`.
+    params: Value,
+    icon: Icon,
+    /// The colour last picked, and the one in its place before that.
+    last: Option<deckcraft_model::ColorRef>,
+    first: Color32,
+    /// The menu entry that takes the colour away.
+    none: Option<&'static str>,
+}
+
+impl ColorSplit {
+    /// The colour picked from the menu.
+    fn show(self, app: &mut SlideApp, ui: &mut Ui) -> Option<Option<deckcraft_model::ColorRef>> {
+        let scheme = app.slide_color_scheme();
+        let color = self.last.as_ref().map_or(self.first, |c| crate::theme::to_color32(c.resolve(&scheme, None)));
+        let mut params = self.params;
+        params["color"] = self.last.as_ref().map_or_else(|| json!(format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b())), cref_param);
+        let mut picked = None;
+        SplitButton::<()>::command(
+            CommandRef::with_params(self.command, params),
+            SplitMenu::Body(Box::new(|ui, cx| {
+                if let Some(pick) = color_menu(app, ui, cx, self.key, self.none) {
+                    picked = Some(pick);
+                }
+            })),
+        )
+        .label(Word::plain(self.label))
+        .icon(IconSpec::from(self.icon.id()).with_mark(IconMark::bar(DataColor::new(color))))
+        .icon_only()
+        .show(ui);
+        picked
+    }
+}
+
+/// What the colour buttons of the sign tools paint.
+pub(crate) enum SignPaint {
+    /// Everything inside the frame of a sign text.
+    Object(ShapeId),
+    /// Cells of a recipe table; without a list the selected ones.
+    Cells(ShapeId, Option<Vec<(usize, usize)>>),
+}
+
+/// The background colour of a sign text or of the tiles of a recipe.
+fn sign_background(app: &mut SlideApp, ui: &mut Ui, paint: &SignPaint) {
+    let (command, params) = match paint {
+        SignPaint::Object(id) => ("shape.fill", json!({"id": id})),
+        SignPaint::Cells(id, None) => ("table.cellFill", json!({"id": id})),
+        SignPaint::Cells(id, Some(cells)) => ("table.cellFill", json!({"id": id, "cells": cells})),
+    };
+    let split = ColorSplit {
+        key: "sign-tools.background",
+        label: tl!("Hintergrundfarbe"),
+        command,
+        params: params.clone(),
+        icon: Icon::Highlight,
+        last: app.last_sign_background.clone(),
+        first: Color32::YELLOW,
+        none: Some(tl!("Keine Farbe")),
+    };
+    let answer = take_color_answer(app, split.key);
+    let Some(pick) = answer.or(split.show(app, ui)) else { return };
+    let mut params = params;
+    match pick {
+        Some(color) => {
+            params["color"] = cref_param(&color);
+            app.last_sign_background = Some(color);
+        }
+        None => params["none"] = json!(true),
+    }
+    let _ = app.run(command, params);
+}
+
+/// The colour of the frame of a sign text or of the lines of a recipe table.
+pub(crate) fn sign_frame_color(app: &mut SlideApp, ui: &mut Ui, id: ShapeId, table: bool) {
+    let command = if table { "signtable.lineColor" } else { "shape.line" };
+    let split = ColorSplit {
+        key: "sign-tools.frame",
+        label: tl!("Rahmenfarbe"),
+        command,
+        params: json!({"id": id}),
+        icon: Icon::ShapeOutline,
+        last: app.last_sign_frame.clone(),
+        first: FIRST_COLOR,
+        none: None,
+    };
+    let answer = take_color_answer(app, split.key);
+    let ribbon_face = |overrides: &mut Overrides| {
+        overrides.values.set(ControlPlace::Ribbon);
+    };
+    let picked = with_env(ui, ribbon_face, |ui| split.show(app, ui));
+    if let Some(Some(color)) = answer.or(picked) {
+        let params = json!({"id": id, "color": cref_param(&color)});
+        app.last_sign_frame = Some(color);
+        let _ = app.run(command, params);
+    }
 }
 
 fn alignment(ui: &mut Ui, signs: bool) {
@@ -494,7 +593,7 @@ fn take_text_colors(app: &mut SlideApp) {
 }
 
 /// The text functions as they stand in the sign tools, `width` points wide.
-pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32) {
+pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32, paint: &SignPaint) {
     take_text_colors(app);
     let state = fmt_state(app);
     ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| font_family(app, ui, &state, true));
@@ -509,7 +608,7 @@ pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32) {
     with_env(ui, ribbon_face, |ui| {
         Row::new().gap(Gap::None).show(ui, |ui, _| {
             alignment(ui, true);
-            text_color(app, ui, TextColor::Highlight, true);
+            sign_background(app, ui, paint);
             text_color(app, ui, TextColor::Font, true);
         });
     });

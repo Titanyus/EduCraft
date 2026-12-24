@@ -414,8 +414,12 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
         h.run_steps(3);
         assert_eq!(first(&h).hidden, hidden);
     }
-    h.get_by_label("Gebärden suchen").click();
-    h.run_steps(2);
+    // Clicking the word again opens the search ready to type in.
+    h.get_by_role_and_label(Role::Button, "× Schließen").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Gebärden suchen").is_none());
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Brot").click();
+    h.run_steps(3);
     for letter in ["a", "p", "f"] {
         h.event(Event::Text(letter.into()));
         h.run_steps(2);
@@ -428,6 +432,56 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(first(&h).pictures[0].sign_id, "Apfelbaum.png");
     assert!(h.query_by_label("Beste Treffer").is_none());
+}
+
+#[test]
+fn a_pinned_sign_is_kept_for_its_word_and_listed() {
+    let path = std::env::temp_dir().join(format!("educraft-pinned-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    for (name, shade) in [("Freude", 10), ("Schulhof", 80)] {
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [shade, 140, 20, 255].repeat(16) }.to_png();
+        std::fs::write(path.join(format!("{name}.png")), png).unwrap();
+    }
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"freut gefreut", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let type_into = |h: &mut Harness<'static, SlideApp>, field: &str, text: &str| {
+        h.get_by_label(field).click();
+        h.run_steps(2);
+        h.event(Event::Text(text.into()));
+        h.run_steps(14);
+    };
+    let shown = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap();
+        sign.annotations.iter().map(|a| a.pictures[0].sign_id.clone()).collect::<Vec<_>>()
+    };
+    let kept = || std::fs::read_to_string(path.join("gebaerden_ausnahmen.txt")).unwrap_or_default();
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · freut, keine Gebärde gefunden").click();
+    h.run_steps(3);
+    type_into(&mut h, "Gebärden suchen", "freude");
+    h.get_by_role_and_label(Role::Button, "Immer zeigen für „freuen“: Freude").click();
+    h.run_steps(3);
+    assert!(kept().contains("freuen|Freude.png"), "{}", kept());
+    assert_eq!(shown(&h), ["Freude.png", "Freude.png"], "the other form of the word gets the sign too");
+
+    h.get_by_role_and_label(Role::Button, "Eigene Zuordnungen").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "freuen: Andere Gebärde wählen");
+    h.get_by_role_and_label(Role::Button, "Neue Zuordnung").click();
+    h.run_steps(3);
+    type_into(&mut h, "Wort", "Pausenhof");
+    type_into(&mut h, "Gebärde suchen", "schul");
+    h.get_by_role_and_label(Role::Button, "Schulhof").click();
+    h.run_steps(4);
+    assert!(kept().contains("Pausenhof|Schulhof.png"), "{}", kept());
+    h.get_by_role_and_label(Role::Button, "freuen: Zuordnung löschen").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("freuen: Zuordnung löschen").is_none());
+    assert!(!kept().contains("freuen"), "{}", kept());
+    std::fs::remove_dir_all(&path).unwrap();
 }
 
 /// The click deselected the object before its tools read the number, which was lost.
@@ -471,6 +525,40 @@ fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {
 }
 
 /// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+#[test]
+fn the_sign_tools_colour_the_whole_background_and_the_frame() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let shape = |h: &Harness<'static, SlideApp>| h.state().session.active().and_then(|st| st.shape(st.selection.shapes[0])).unwrap().clone();
+    assert!(h.query_by_role_and_label(Role::Button, "Rahmenfarbe").is_none(), "there is no frame to colour yet");
+    h.get_by_role_and_label(Role::Button, "Rahmen").click();
+    h.run_steps(3);
+    let before = shape(&h);
+    h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
+    h.run_steps(3);
+    let after = shape(&h);
+    assert!(matches!(after.fill, Some(deckcraft_model::Fill::Solid { .. })));
+    assert_eq!(after.sign_text, before.sign_text, "the words keep their look");
+    let place = |h: &Harness<'static, SlideApp>| {
+        let shapes = h.state().session.active().unwrap().shapes();
+        shapes.iter().position(|shape| shape.id == after.id).unwrap()
+    };
+    let front = place(&h);
+    h.get_by_role_and_label(Role::Button, "Eine Ebene nach hinten").click();
+    h.run_steps(3);
+    assert_eq!(place(&h) + 1, front);
+    h.get_by_role_and_label(Role::Button, "Eine Ebene nach vorn").click();
+    h.run_steps(3);
+    assert_eq!(place(&h), front);
+    let (old, new) = (before.line.unwrap(), after.line.unwrap());
+    assert_ne!(new.fill, old.fill);
+    assert_eq!(new.width, old.width);
+}
+
 #[test]
 fn one_click_beside_a_sign_text_deselects_it() {
     let mut s = Session::with_new();
@@ -975,6 +1063,22 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
 }
 
 #[test]
+fn a_text_box_without_any_known_sign_is_converted_and_marked() {
+    let path = std::env::temp_dir().join(format!("educraft-no-sign-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [90, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut s = Session::with_new();
+    s.execute("insert.textBox", &json!({"text": "Quastenflosser", "rect": [180, 160, 300, 70]})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().run("app.convertSignText", json!({})).unwrap();
+    h.run_steps(4);
+    std::fs::remove_dir_all(path).unwrap();
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Quastenflosser, keine Gebärde gefunden");
+}
+
+#[test]
 fn a_sign_table_is_typed_in_grows_by_rows_and_takes_several_signs_per_word() {
     let path = std::env::temp_dir().join(format!("educraft-table-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
@@ -1085,6 +1189,16 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     assert_eq!(table(&h).cell(2, 0).unwrap().plain_text(), "Salz");
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
+    // The background goes to the field in use alone, the line colour to all of them.
+    h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
+    h.run_steps(3);
+    let painted = table(&h);
+    let filled = |r: usize, c: usize| painted.cell(r, c).unwrap().fill.is_some();
+    assert!(filled(2, 0) && !filled(1, 3) && !filled(0, 0));
+    assert_eq!(painted.cell(1, 0).unwrap().borders, painted.cell(2, 0).unwrap().borders);
+    assert!(painted.cell(1, 0).unwrap().borders[0].is_some());
     // The folder offers other pictures for a field.
     h.get_by_role_and_label(Role::Button, "Bild einfügen, Feld 5").click();
     h.run_steps(14);
@@ -1102,4 +1216,134 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     h.run_steps(4);
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(table(&h).n_rows(), 2);
+}
+
+#[test]
+fn sign_presets_carry_the_values_to_another_presentation() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160, "pictureScale": 1.5})).unwrap();
+    s.execute("format.size", &json!({"size": 28})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+    h.run_steps(3);
+    h.get_by_label("Name des Presets").click();
+    h.run_steps(2);
+    h.event(Event::Text("Klasse 3".into()));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Werte als Preset speichern").click();
+    h.run_steps(3);
+    let look = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.clone().unwrap();
+        (sign.text, sign.picture_scale, sign.styles.first().and_then(|style| style.props.size))
+    };
+    h.state_mut().run("file.new", json!({})).unwrap();
+    h.state_mut().run("signtext.create", json!({"text": "Milch", "width": 320, "x": 180, "y": 160})).unwrap();
+    h.run_steps(3);
+    if h.query_by_role_and_label(Role::Button, "Klasse 3").is_none() {
+        h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+        h.run_steps(3);
+    }
+    h.get_by_role_and_label(Role::Button, "Klasse 3").click();
+    h.run_steps(3);
+    assert_eq!(look(&h), ("Milch".into(), 1.5, Some(28.0)));
+    let saved = h.state().ui.clone().sanitized();
+    assert_eq!(saved.sign_presets.len(), 1, "the settings keep it");
+    h.state_mut().run("app.signPreset", json!({"remove": "Klasse 3"})).unwrap();
+    assert!(h.state_mut().run("app.signPreset", json!({"apply": "Klasse 3"})).is_err());
+}
+
+#[test]
+fn sign_tools_keep_whole_numbers_and_turn_the_object_upright() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    s.execute("format.size", &json!({"size": 16.5})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let shape = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shape(st.selection.shapes[0]).unwrap().clone()
+    };
+    let size = |h: &Harness<'static, SlideApp>| shape(h).sign_text.unwrap().styles[0].props.size.unwrap();
+    let at = h.get_by_role_and_label(Role::SpinButton, "Schriftgröße").rect().left_center() + vec2(12.0, 0.0);
+    h.hover_at(at);
+    h.run_steps(2);
+    h.drag_at(at);
+    h.run_steps(2);
+    let mut seen = Vec::new();
+    for x in [7.0, 13.0, 27.0, 41.0] {
+        h.hover_at(at + vec2(x, 0.0));
+        h.run_steps(2);
+        seen.push(size(&h));
+    }
+    h.drop_at(at + vec2(41.0, 0.0));
+    h.run_steps(3);
+    assert!(seen.iter().all(|size| size.fract() == 0.0) && seen[0] < seen[3], "{seen:?}");
+    h.get_by_role_and_label(Role::SpinButton, "Schriftgröße").click();
+    h.run_steps(2);
+    h.event(Event::Text("20.4".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(size(&h), 20.0);
+    h.state_mut().run("shape.rotate", json!({"deg": 37})).unwrap();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Drehwinkel auf 0° zurücksetzen").click();
+    h.run_steps(3);
+    assert_eq!(shape(&h).xfrm.unwrap().rot, 0.0);
+}
+
+#[test]
+fn empty_fields_and_their_hints_turn_with_the_recipe_table() {
+    let turn = 30.0_f32;
+    // How many frames, and how many of their labels, stand at the angle of the table.
+    let turned = |h: &Harness<'static, SlideApp>| {
+        let at_angle = |angle: f32| (angle - turn.to_radians()).abs() < 0.01;
+        let shapes = &h.output().shapes;
+        let frames = shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(rect) if at_angle(rect.angle))).count();
+        let labels = shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(text) if at_angle(text.angle))).count();
+        (frames, labels)
+    };
+    // The cover also names its empty heading and the word of every field.
+    for (kind, expected) in [("Rezeptseite", (3, 3)), ("Rezept-Deckblatt", (4, 9))] {
+        let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+        h.state_mut().ui.tab = "Gebärden".into();
+        h.run_steps(4);
+        h.get_by_role_and_label(Role::Button, kind).click();
+        h.run_steps(4);
+        // Out of the heading, whose hint is hidden while the caret stands in it.
+        let id = h.state().session.active().unwrap().selection.shapes[0];
+        h.state_mut().run("edit.select", json!({"ids": [id]})).unwrap();
+        h.run_steps(2);
+        assert_eq!(turned(&h), (0, 0), "{kind}");
+        h.state_mut().run("shape.rotate", json!({"by": turn})).unwrap();
+        h.run_steps(4);
+        assert_eq!(turned(&h), expected, "{kind}");
+    }
+}
+
+#[test]
+fn a_picture_copied_into_the_folder_replaces_the_cross_on_return_to_the_window() {
+    let path = std::env::temp_dir().join(format!("educraft-new-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let mut s = Session::with_new();
+    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let signs = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shapes().iter().find(|sh| json!(sh.id) == id).unwrap().sign_text.as_ref().unwrap().annotations.len()
+    };
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Brot.png"), png).unwrap();
+    h.run_steps(3);
+    assert_eq!(signs(&h), 0);
+    h.event(Event::WindowFocused(false));
+    h.run_steps(2);
+    h.event(Event::WindowFocused(true));
+    h.run_steps(3);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(signs(&h), 1);
 }
