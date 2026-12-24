@@ -415,7 +415,7 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
         assert_eq!(first(&h).hidden, hidden);
     }
     // Clicking the word again opens the search ready to type in.
-    h.key_press(egui::Key::Escape);
+    h.get_by_role_and_label(Role::Button, "× Schließen").click();
     h.run_steps(3);
     assert!(h.query_by_label("Gebärden suchen").is_none());
     h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Brot").click();
@@ -1139,4 +1139,80 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     h.run_steps(4);
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(table(&h).n_rows(), 2);
+}
+
+#[test]
+fn sign_presets_carry_the_values_to_another_presentation() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160, "pictureScale": 1.5})).unwrap();
+    s.execute("format.size", &json!({"size": 28})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+    h.run_steps(3);
+    h.get_by_label("Name des Presets").click();
+    h.run_steps(2);
+    h.event(Event::Text("Klasse 3".into()));
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Werte als Preset speichern").click();
+    h.run_steps(3);
+    let look = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.clone().unwrap();
+        (sign.text, sign.picture_scale, sign.styles.first().and_then(|style| style.props.size))
+    };
+    h.state_mut().run("file.new", json!({})).unwrap();
+    h.state_mut().run("signtext.create", json!({"text": "Milch", "width": 320, "x": 180, "y": 160})).unwrap();
+    h.run_steps(3);
+    if h.query_by_role_and_label(Role::Button, "Klasse 3").is_none() {
+        h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+        h.run_steps(3);
+    }
+    h.get_by_role_and_label(Role::Button, "Klasse 3").click();
+    h.run_steps(3);
+    assert_eq!(look(&h), ("Milch".into(), 1.5, Some(28.0)));
+    let saved = h.state().ui.clone().sanitized();
+    assert_eq!(saved.sign_presets.len(), 1, "the settings keep it");
+    h.state_mut().run("app.signPreset", json!({"remove": "Klasse 3"})).unwrap();
+    assert!(h.state_mut().run("app.signPreset", json!({"apply": "Klasse 3"})).is_err());
+}
+
+#[test]
+fn sign_tools_keep_whole_numbers_and_turn_the_object_upright() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    s.execute("format.size", &json!({"size": 16.5})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let shape = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shape(st.selection.shapes[0]).unwrap().clone()
+    };
+    let size = |h: &Harness<'static, SlideApp>| shape(h).sign_text.unwrap().styles[0].props.size.unwrap();
+    let at = h.get_by_role_and_label(Role::SpinButton, "Schriftgröße").rect().left_center() + vec2(12.0, 0.0);
+    h.hover_at(at);
+    h.run_steps(2);
+    h.drag_at(at);
+    h.run_steps(2);
+    let mut seen = Vec::new();
+    for x in [7.0, 13.0, 27.0, 41.0] {
+        h.hover_at(at + vec2(x, 0.0));
+        h.run_steps(2);
+        seen.push(size(&h));
+    }
+    h.drop_at(at + vec2(41.0, 0.0));
+    h.run_steps(3);
+    assert!(seen.iter().all(|size| size.fract() == 0.0) && seen[0] < seen[3], "{seen:?}");
+    h.get_by_role_and_label(Role::SpinButton, "Schriftgröße").click();
+    h.run_steps(2);
+    h.event(Event::Text("20.4".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(size(&h), 20.0);
+    h.state_mut().run("shape.rotate", json!({"deg": 37})).unwrap();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Drehwinkel auf 0° zurücksetzen").click();
+    h.run_steps(3);
+    assert_eq!(shape(&h).xfrm.unwrap().rot, 0.0);
 }

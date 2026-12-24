@@ -388,6 +388,8 @@ impl Setting {
     fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
         let name = Word::plain(crate::i18n::t(self.label));
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name).layout(FieldLayout::Inside);
+        // Whole numbers only. A fraction the text brought along shows until the value is changed.
+        let decimals = if ui.input(|input| input.pointer.primary_down()) || self.value.fract().abs() < 1e-6 { 0 } else { 2 };
         let shown = ui.allocate_ui(Vec2::new(90.0, 24.0), |ui| {
             Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
                 NumberField::new(name, Bind::given(Some(self.value)))
@@ -396,6 +398,8 @@ impl Setting {
                     .scrub_step(self.drag)
                     .scrub_by_label()
                     .unit_kind(self.unit)
+                    .commit_decimals(0)
+                    .max_decimals(decimals)
                     .step_arrows(StepArrows::Trailing)
                     .sizing(Sizing::FillWidth)
                     .show(ui)
@@ -409,7 +413,7 @@ impl Setting {
         *live |= dragged;
         let cancelled = matches!(events.last(), Some(EditEvent::Cancel { .. }));
         let new = if dragged || cancelled { events.value() } else { events.committed() };
-        new.copied().flatten().filter(|new| (new - self.value).abs() > 1e-9)
+        new.copied().flatten().map(f64::round).filter(|new| (new - self.value).abs() > 1e-9)
     }
 }
 
@@ -426,12 +430,14 @@ fn row_memory(target: Target) -> Id {
     Id::unique(("educraft.sign-row", target))
 }
 
-/// The buttons that add and remove table rows; the command clicked and the row it is for.
-fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
+/// The buttons that add and remove table rows, and the colour of its lines; the command clicked and the row it is for.
+fn row_tools(app: &mut SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option<(&'static str, usize)> {
     let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
     ui.ctx().data_mut(|data| data.insert_temp(row_memory(target), row));
     let mut clicked = None;
-    ui.horizontal(|ui| {
+    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
         ui.label(format!("{} {}", tl!("Zeile"), row + 1));
         let buttons = [
             (Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true),
@@ -443,6 +449,7 @@ fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option
                 clicked = Some((command, row));
             }
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
     });
     clicked
 }
@@ -553,7 +560,16 @@ fn cover_look(
             change["size"] = json!(size);
         }
         sign_frame_color(app, ui, target.shape, true);
+        reset_rotation(app, ui, target);
     });
+}
+
+/// The button that turns the object back upright.
+fn reset_rotation(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    let turned = app.session.active().and_then(|st| st.shape(target.shape)?.xfrm).is_some_and(|x| x.rot != 0.0);
+    if IconButton::new(Icon::RotateReset.id()).label(tl!("Drehwinkel auf 0° zurücksetzen")).enabled(turned).show(ui).clicked() {
+        let _ = app.run("shape.rotate", json!({"ids": [target.shape], "deg": 0}));
+    }
 }
 
 /// The choice of a picture for one field of a cover.
@@ -887,9 +903,8 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
                     font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
-                    if rows.is_some() {
-                        sign_frame_color(app, ui, target.shape, true);
-                    }
+                    super::sign_presets::button(app, ui, target.shape);
+                    reset_rotation(app, ui, target);
                 });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
@@ -912,7 +927,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if let Some(radius) = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
                             change["cornerRadius"] = json!(radius);
                         }
-                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 0.5..=20.0, 0.5, 0.1).show(ui, &mut live) {
+                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1).show(ui, &mut live) {
                             change["frameWidth"] = json!(width);
                         }
                     });

@@ -85,6 +85,11 @@ pub static UI_COMMANDS: &[UiCommand] = &[
         label: "Quick Access Toolbar",
         params: "{add: command id, params?, label?, icon?} | {remove: id, params?} | {reset: true} → [buttons]",
     },
+    UiCommand {
+        id: "app.signPreset",
+        label: "Presets",
+        params: "{save: name, id?} | {apply: name, id?} | {remove: name} → [names]: presets for the look of sign text, kept in the settings",
+    },
     UiCommand { id: "app.find", label: "Find…", params: "{}" },
     UiCommand { id: "app.replace", label: "Replace…", params: "{}" },
     UiCommand { id: "app.links", label: "Community Links", params: "{}" },
