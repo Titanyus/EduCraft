@@ -1042,8 +1042,10 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
-                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    // The four buttons of a recipe page just fit.
                     ui.spacing_mut().item_spacing.x = 0.0;
+                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    ui.add_space(2.0);
                     layer_buttons(app, ui, target);
                     // A table's first row is full of its row buttons.
                     if rows.is_some() {
