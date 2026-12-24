@@ -420,3 +420,14 @@ fn stdio_cancel_and_batch_transcript() {
     assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
     assert_eq!(replies[3], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
 }
+
+#[test]
+fn a_worksheet_that_fails_leaves_no_empty_presentation_behind() {
+    let mut s = Server::new(Box::new(Headless::new()));
+    let open = |s: &mut Server| tool(s, "list_presentations", json!({}))["documents"].as_array().unwrap().len();
+    let before = open(&mut s);
+    let args = json!({"title": "Obst", "parts": [{"kind": "match", "words": []}]});
+    let reply = call(&mut s, 1, "tools/call", json!({"name": "create_worksheet", "arguments": args}));
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    assert_eq!(open(&mut s), before);
+}

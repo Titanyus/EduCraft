@@ -112,6 +112,34 @@ pub fn tool_definitions() -> Vec<Value> {
             false,
         ),
         tool(
+            "create_worksheet",
+            "Create worksheet",
+            "Make a printable A4 worksheet with signs in a new presentation, in one step: heading, name and date line, texts to read and tasks, laid \
+out over as many pages as they need. Signs and pictures come from the folders the teacher chose. Reply: slides, the sign texts with their ids, \
+noSign (words without a sign) and severalSigns (words whose sign the teacher has to check).",
+            obj(
+                json!({
+                    "title": string("Topic, one to three words"),
+                    "parts": {"type": "array", "description": "What stands on the sheet, from top to bottom", "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {"type": "string", "enum": ["text", "match", "write", "check"], "description": "text: sentences to read; match: join signs and words with a line; write: write the word under its sign; check: tick right or wrong"},
+                            "text": string("For text: one to three short sentences"),
+                            "words": {"type": "array", "items": {"type": "string"}, "description": "For match (2-6) and write (1-12): words that have a sign, nouns in the singular, verbs in the infinitive"},
+                            "statements": {"type": "array", "items": {"type": "string"}, "description": "For check (1-12): short sentences, some right and some wrong"},
+                            "instruction": string("For a task: replaces the usual instruction")
+                        },
+                        "required": ["kind"]
+                    }},
+                    "picture": string("Word whose picture stands beside the heading"),
+                    "fontSize": num("Font size of the texts in pt, 12 to 40 (default 18)"),
+                    "pictureScale": num("Size of the signs over the texts, 0.25 to 4 (default 1.6; 1 = 100 %)")
+                }),
+                &["title", "parts"],
+            ),
+            false,
+        ),
+        tool(
             "open_presentation",
             "Open presentation",
             "Open a .deckcraft or .pptx file by path. A file that is already open is shown with its unsaved edits (alreadyOpen: true).",
@@ -423,6 +451,15 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, a: &Value) -> ToolResult {
             reply
         }
         "new_presentation" => wrap(exec(b, "file.new", a)),
+        "create_worksheet" => {
+            let made = exec(b, "file.new", json!({"blank": true})).and_then(|_| {
+                exec(b, "signsheet.create", a).inspect_err(|_| {
+                    // The presentation is new and empty; it must not stay open beside the teacher's.
+                    let _ = exec(b, "file.close", json!({}));
+                })
+            });
+            wrap(made)
+        }
         "open_presentation" => wrap(exec(b, "file.open", a)),
         "list_presentations" => wrap(exec(b, "file.list", json!({}))),
         "save_presentation" => wrap(exec(b, "file.save", a)),

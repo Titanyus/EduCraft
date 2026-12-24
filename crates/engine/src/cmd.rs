@@ -31,6 +31,7 @@ mod sign_exceptions;
 mod sign_fill;
 mod sign_library;
 mod sign_look;
+mod sign_sheet;
 mod sign_split;
 mod sign_table;
 pub(crate) mod sign_text;
@@ -207,6 +208,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(sign_table::specs());
         v.extend(sign_cover::specs());
         v.extend(sign_fill::specs());
+        v.extend(sign_sheet::specs());
         v.extend(media::specs());
         v.extend(artistic::specs());
         v.extend(zoom::specs());

@@ -138,6 +138,7 @@ files it was given rather than guarding against other software on the computer.
 | `list_commands` | Every command (id, label, menu, shortcut, params doc), optionally filtered |
 | `run_command` | Run one command: `{command, params}` — every menu item, ribbon button and gesture is a command |
 | `batch` | Run several commands in order and stop at the first error |
+| `create_worksheet` | A printable A4 worksheet with signs in a new presentation: heading, texts and tasks (join, write, right or wrong); returns the words to check |
 | `new_presentation`, `open_presentation`, `save_presentation`, `export` | Files: native `.deckcraft`, PowerPoint `.pptx`, PDF (slides, notes pages, handouts), PNG/JPEG, outline, animated GIF (size, seconds per slide, loop, slides) |
 | `inspect_document`, `inspect_slide` | Structure of the deck / one slide (shapes, text, placeholders, animations) |
 | `list_presentations` | The open presentations: index, title, path (null when untitled), dirty, active |

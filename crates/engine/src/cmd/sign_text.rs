@@ -403,7 +403,7 @@ pub(super) fn layout_shape(s: &Session, shape: &mut Shape, sign: SignText, comma
 }
 
 /// Give `shape` the sign text and the box it needs. Unless it reflows, the shape keeps its scale.
-fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
+pub(super) fn place(ctx: &Ctx, shape: &mut Shape, sign: SignText, reflow: bool) {
     let bounds = deckcraft_render::sign_text::layout(ctx, &sign);
     let mut x = shape.xfrm.unwrap_or_default();
     let (sx, sy) = if let Some(prior) = shape.sign_text.as_ref().filter(|_| !reflow) {
