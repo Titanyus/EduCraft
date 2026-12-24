@@ -882,6 +882,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 } else {
                     let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
                     ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
                         if IconButton::new(Icon::Pencil.id()).label(tl!("Gebärdentext bearbeiten")).show(ui).clicked() {
                             app.open_dialog("signText", json!({"shapeId": target.shape}));
                         }
@@ -891,8 +892,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if look.framed {
                             sign_frame_color(app, ui, target.shape, false);
                         }
+                        ui.add(egui::Separator::default().spacing(10.0));
+                        super::sign_presets::button(app, ui, target.shape);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                            reset_rotation(app, ui, target);
                         });
                     });
                     SignPaint::Object(target.shape)
@@ -903,8 +907,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
                     font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
-                    super::sign_presets::button(app, ui, target.shape);
-                    reset_rotation(app, ui, target);
+                    // A table's first row is full of its row buttons.
+                    if rows.is_some() {
+                        super::sign_presets::button(app, ui, target.shape);
+                        reset_rotation(app, ui, target);
+                    }
                 });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
