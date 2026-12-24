@@ -471,7 +471,7 @@ fn draw_insert_to_design(p: &Pen, icon: Icon) -> bool {
             p.scribble(1.5, 2.0, 12.5, 11.0, K);
             p.letter_a(12.0, 9.0, 21.5, 21.5, B, 1.2);
         }
-        I::SignToText => {
+        I::SignSplit => {
             p.rect((1.5, 1.5, 12.0, 11.5), 1.0, N, K);
             p.circle((6.75, 4.8), 1.5, N, O);
             p.line(&[(3.5, 9.8), (5.0, 7.8), (8.5, 7.8), (10.0, 9.8)], O);

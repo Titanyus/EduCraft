@@ -669,7 +669,7 @@ fn mark_part(app: &SlideApp, ui: &Ui, space: &CanvasSpace, target: Target, part:
 #[derive(Default)]
 struct Header {
     framed: Option<bool>,
-    to_text: bool,
+    split: bool,
 }
 
 /// The first row of the tools. Every sign object has the same buttons in the same places; a table
@@ -697,12 +697,7 @@ fn header(app: &mut SlideApp, ui: &mut Ui, target: Target, framed: bool, part: O
             app.open_dialog("signExceptions", json!({}));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if part.is_some() {
-                // Only sign text can become normal text; its place stays free.
-                ui.add_space(26.0);
-            } else {
-                done.to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
-            }
+            done.split = IconButton::new(Icon::SignSplit.id()).label(tl!("In Einzelteile auflösen")).show(ui).clicked();
             reset_rotation(app, ui, target);
         });
     });
@@ -1027,7 +1022,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let used = part.as_ref().filter(|_| cover.is_some()).and_then(|part| texts.iter().find(|text| text.cell == Some(part.cell)));
     let look = used.map_or(look, |text| text.sign.clone());
     let heading = look.arrangement == SignArrangement::Behind;
-    let mut to_text = false;
+    let mut split = false;
     let mut live = false;
     let mut font_size = None;
     let mut row_change = None;
@@ -1037,7 +1032,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 let done = header(app, ui, target, look.framed, part.as_ref());
-                to_text = done.to_text;
+                split = done.split;
                 if let Some(framed) = done.framed {
                     change["framed"] = json!(framed);
                 }
@@ -1095,8 +1090,12 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 }
             });
         });
-    if to_text {
-        let _ = app.run("signtext.toText", json!({"id": target.shape}));
+    if split {
+        let _ = app.run("text.exit", json!({}));
+        match app.run("signtext.split", json!({"id": target.shape})) {
+            Ok(_) => app.set_status(tl!("In Einzelteile aufgelöst. Rückgängig setzt das Objekt wieder zusammen.").to_string()),
+            Err(error) => app.set_status(error),
+        }
         return;
     }
     if let Some((command, row)) = row_change {

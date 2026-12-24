@@ -58,18 +58,19 @@ pub fn split(doc: &Presentation) -> Result<Option<Presentation>> {
     for (i, slide) in doc.slides.iter().enumerate() {
         if has_sign_text(&slide.shapes) {
             let ctx = Ctx::for_slide(doc, slide).ok_or_else(|| EngineError::Other("Kein Folienlayout vorhanden.".into()))?;
-            slides.push((i, split_shapes(&ctx, &slide.shapes, &mut next_id)?));
+            slides.push((i, split_shapes(&ctx, &slide.shapes, &all_signs(&slide.shapes), &mut next_id)?));
         }
     }
     let mut masters = Vec::new();
     for master in doc.masters.iter().chain(&doc.notes_master).chain(&doc.handout_master) {
         let mut changed = Arc::clone(master);
         if has_sign_text(&master.shapes) {
-            Arc::make_mut(&mut changed).shapes = split_shapes(&Ctx::for_master(doc, master), &master.shapes, &mut next_id)?;
+            Arc::make_mut(&mut changed).shapes =
+                split_shapes(&Ctx::for_master(doc, master), &master.shapes, &all_signs(&master.shapes), &mut next_id)?;
         }
         for (i, layout) in master.layouts.iter().enumerate() {
             if has_sign_text(&layout.shapes) {
-                let shapes = split_shapes(&Ctx::for_layout(doc, master, layout), &layout.shapes, &mut next_id)?;
+                let shapes = split_shapes(&Ctx::for_layout(doc, master, layout), &layout.shapes, &all_signs(&layout.shapes), &mut next_id)?;
                 if let Some(layout) = Arc::make_mut(&mut changed).layouts.get_mut(i) {
                     layout.shapes = shapes;
                 }
@@ -95,15 +96,22 @@ fn has_sign_text(shapes: &[Shape]) -> bool {
     found
 }
 
-fn split_shapes(ctx: &Ctx, shapes: &[Shape], next_id: &mut dyn FnMut() -> Result<ShapeId>) -> Result<Vec<Shape>> {
-    let mut split = Vec::new();
+/// Every sign text and table with signs among `shapes`.
+fn all_signs(shapes: &[Shape]) -> Vec<ShapeId> {
+    let mut signs = Vec::new();
     walk(shapes, &mut |shape, _| {
         if shape.has_sign_content() {
-            split.push(shape.id);
+            signs.push(shape.id);
         }
     });
+    signs
+}
+
+/// `shapes` with the sign objects in `split` split up: a sign text becomes a group with its id, a
+/// table gets a group right above it.
+pub(crate) fn split_shapes(ctx: &Ctx, shapes: &[Shape], split: &[ShapeId], next_id: &mut dyn FnMut() -> Result<ShapeId>) -> Result<Vec<Shape>> {
     let mut out = shapes.to_vec();
-    split_in(ctx, &mut out, (1.0, 1.0), 0, &split, next_id)?;
+    split_in(ctx, &mut out, (1.0, 1.0), 0, split, next_id)?;
     Ok(out)
 }
 
@@ -122,11 +130,12 @@ fn split_in(
     }
     let mut overlays = Vec::new();
     for (i, shape) in shapes.iter_mut().enumerate() {
-        if shape.sign_text.is_some() {
+        let chosen = split.contains(&shape.id);
+        if chosen && shape.sign_text.is_some() {
             *shape = group(ctx, shape, scale, next_id)?;
             continue;
         }
-        if shape.has_sign_content() {
+        if chosen && shape.has_sign_content() {
             overlays.push((i + 1, table_overlay(ctx, shape, scale, next_id)?));
             continue;
         }
@@ -391,6 +400,46 @@ mod tests {
         let doc = &s.doc()?.doc;
         let difference = difference(doc, &reopened(doc)?);
         assert!(difference < 0.02, "{difference}");
+        Ok(())
+    }
+
+    /// Taking an object apart on the slide leaves only ordinary objects that look the same, and
+    /// one step back brings it together again.
+    #[test]
+    fn a_sign_object_taken_apart_on_the_slide_looks_the_same() -> Result<()> {
+        for kind in ["text", "page", "cover"] {
+            let (mut s, sign) = session()?;
+            let id = match kind {
+                "text" => json!(sign),
+                "page" => s.execute("signtable.create", &json!({"rows": 2, "y": 200}))?["id"].clone(),
+                _ => s.execute("signcover.create", &json!({"heading": "Zutaten", "y": 200}))?["id"].clone(),
+            };
+            if kind != "text" {
+                for (row, text) in [(0, "Mehl und Brot"), (1, "Salz")] {
+                    let cell = if kind == "page" { [row, 1] } else { [1, row] };
+                    s.execute("text.edit", &json!({"id": id, "cell": cell}))?;
+                    s.type_text(text)?;
+                }
+                s.execute("text.exit", &json!({}))?;
+            }
+            s.execute("edit.select", &json!({"ids": [id]}))?;
+            s.execute("shape.rotate", &json!({"deg": 20}))?;
+            let (before, steps) = (s.doc()?.doc.clone(), s.doc()?.history.undo.len());
+            let ids = s.execute("signtext.split", &json!({}))?["ids"].clone();
+            let st = s.doc()?;
+            assert_eq!(st.history.undo.len(), steps + 1, "{kind}");
+            assert_eq!(json!(st.selection.shapes), ids, "{kind}");
+            assert_eq!(count(&st.doc), usize::from(kind != "text"), "{kind}: the other sign text stays");
+            let kinds: Vec<_> = st.selection.shapes.iter().filter_map(|id| st.shape(*id)).collect();
+            assert!(kinds.iter().all(|shape| !matches!(shape.kind, ShapeKind::Group { .. })), "{kind}");
+            assert_eq!(kinds.iter().filter(|shape| matches!(shape.kind, ShapeKind::Table(_))).count(), usize::from(kind != "text"));
+            assert!(kinds.iter().filter(|shape| shape.text_box).count() >= 4, "{kind}");
+            assert!(st.doc.validate().is_empty(), "{:?}", st.doc.validate());
+            let difference = difference(&before, &st.doc);
+            assert!(difference < 0.02, "{kind}: {difference}");
+            s.execute("edit.undo", &json!({}))?;
+            assert_eq!(s.doc()?.doc.slides, before.slides, "{kind}");
+        }
         Ok(())
     }
 }

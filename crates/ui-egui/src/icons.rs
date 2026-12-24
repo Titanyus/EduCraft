@@ -164,7 +164,7 @@ icons! {
     InkToShape => "ink-to-shape",
     InkToText => "ink-to-text",
     /// A sign picture turning into a letter (sign text back to a text box).
-    SignToText => "sign-to-text",
+    SignSplit => "sign-split",
     SignPictureGap => "sign-picture-gap",
     SignFrame => "sign-frame",
     /// Three sliders: saved values of sign text.
