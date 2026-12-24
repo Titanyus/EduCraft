@@ -71,6 +71,14 @@ Gelesen wird Wort für Wort. Bei getrennten Verben wie „fängt … an“ finde
 
 Bilder am besten nach der Grundform benennen: `Blume.png` erscheint auch bei „Blumen“, `Blumen.png` aber nicht bei „Blume“.
 
+### Eigene Zuordnungen
+
+Fehlt zu einem Wort ein Bild oder passt das gefundene nicht, legt die Pinnadel in der Gebärdenauswahl eine Ausnahme an: „freuen“ zeigt dann immer `Freude.jpg`. Lässt sich die Grundform sicher bestimmen, gilt die Ausnahme für sie und damit für alle gebeugten Formen, sonst für das Wort, wie es im Text steht.
+
+Die Ausnahmen stehen in `gebaerden_ausnahmen.txt` im Gebärdenordner, eine je Zeile als `Wort|Bild`, der Bildpfad relativ zum Ordner. Wer den Ordner bekommt, hat auch die Ausnahmen. Sie gehen allen anderen Treffern vor, auch den Regeln aus `gebaerden_config.txt`, die EduCraft nicht verändert. Zieht ein Bild in einen Unterordner um, findet EduCraft es über den Dateinamen.
+
+Die CLI verwendet `signtext.exceptions`, `signtext.setException` und `signtext.removeException`.
+
 ### Ordnerprüfung
 
 **Ordner prüfen** in den Einstellungen unter **Verzeichnisse → Gebärden** (`signtext.checkLibrary`) nennt die Bilder, die kein Text zeigen kann: beschädigte oder zu große Dateien, Dateinamen ohne Wort und längere Namen in den Buchstabenordnern `PMS` und `Fingeralphabet`.

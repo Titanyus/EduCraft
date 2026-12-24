@@ -167,6 +167,8 @@ icons! {
     SignToText => "sign-to-text",
     SignPictureGap => "sign-picture-gap",
     SignFrame => "sign-frame",
+    /// Words in a list, each with its sign picture.
+    SignExceptions => "sign-exceptions",
     CornerRadius => "corner-radius",
     LineWeight => "line-weight",
     InkToMath => "ink-to-math",

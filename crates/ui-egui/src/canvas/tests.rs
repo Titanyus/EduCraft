@@ -430,6 +430,56 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
     assert!(h.query_by_label("Beste Treffer").is_none());
 }
 
+#[test]
+fn a_pinned_sign_is_kept_for_its_word_and_listed() {
+    let path = std::env::temp_dir().join(format!("educraft-pinned-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    for (name, shade) in [("Freude", 10), ("Schulhof", 80)] {
+        let png = deckcraft_render::Image { width: 4, height: 4, pixels: [shade, 140, 20, 255].repeat(16) }.to_png();
+        std::fs::write(path.join(format!("{name}.png")), png).unwrap();
+    }
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"freut gefreut", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let type_into = |h: &mut Harness<'static, SlideApp>, field: &str, text: &str| {
+        h.get_by_label(field).click();
+        h.run_steps(2);
+        h.event(Event::Text(text.into()));
+        h.run_steps(14);
+    };
+    let shown = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let sign = st.shape(st.selection.shapes[0]).unwrap().sign_text.as_ref().unwrap();
+        sign.annotations.iter().map(|a| a.pictures[0].sign_id.clone()).collect::<Vec<_>>()
+    };
+    let kept = || std::fs::read_to_string(path.join("gebaerden_ausnahmen.txt")).unwrap_or_default();
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · freut, keine Gebärde gefunden").click();
+    h.run_steps(3);
+    type_into(&mut h, "Gebärden suchen", "freude");
+    h.get_by_role_and_label(Role::Button, "Immer zeigen für „freuen“: Freude").click();
+    h.run_steps(3);
+    assert!(kept().contains("freuen|Freude.png"), "{}", kept());
+    assert_eq!(shown(&h), ["Freude.png", "Freude.png"], "the other form of the word gets the sign too");
+
+    h.get_by_role_and_label(Role::Button, "Eigene Zuordnungen").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "freuen: Andere Gebärde wählen");
+    h.get_by_role_and_label(Role::Button, "Neue Zuordnung").click();
+    h.run_steps(3);
+    type_into(&mut h, "Wort", "Pausenhof");
+    type_into(&mut h, "Gebärde suchen", "schul");
+    h.get_by_role_and_label(Role::Button, "Schulhof").click();
+    h.run_steps(4);
+    assert!(kept().contains("Pausenhof|Schulhof.png"), "{}", kept());
+    h.get_by_role_and_label(Role::Button, "freuen: Zuordnung löschen").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("freuen: Zuordnung löschen").is_none());
+    assert!(!kept().contains("freuen"), "{}", kept());
+    std::fs::remove_dir_all(&path).unwrap();
+}
+
 /// The click deselected the object before its tools read the number, which was lost.
 #[test]
 fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {

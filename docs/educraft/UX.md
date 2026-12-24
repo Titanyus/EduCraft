@@ -41,6 +41,8 @@ Ziehe einen seitlichen Griff, um die Umbruchbreite zu ändern. Oben und unten ka
 
 Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält die drei Funktionen **Gebärdentext**, **Auswahl einrahmen** und **Icon-Bibliothek**.
 
+Ein Klick auf ein Bild in der Gebärdenauswahl gilt nur für diese Stelle. Die Pinnadel am Bild merkt es für das Wort: Ab dann erscheint es in jedem neuen Text, und im selben Objekt auch an den übrigen Stellen ohne Bild. Das Listensymbol in der Gebärdenauswahl und im Werkzeugfenster öffnet **Eigene Zuordnungen**. Dort lassen sich alle Ausnahmen suchen, ändern, löschen und neu anlegen. Bereits eingesetzte Bilder bleiben, wie sie sind.
+
 Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. Für PowerPoint wird jeder Gebärdentext in eine Gruppe aus einzelnen Bildern und Textfeldern zerlegt, ein Textfeld je Wort. Das geht nur in eine Richtung: In der PowerPoint-Datei lässt er sich nicht mehr als Gebärdentext bearbeiten.
 
 - **Exportieren** fragt vorher nach und schreibt eine Kopie. Die geöffnete Präsentation behält ihren Gebärdentext.

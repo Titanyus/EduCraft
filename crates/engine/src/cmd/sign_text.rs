@@ -703,7 +703,7 @@ fn change_cells(
     })
 }
 
-fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
+pub(super) fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
     p.get("alphabet")
         .map_or(Ok(Alphabet::default()), |v| serde_json::from_value(v.clone()).map_err(|_| bad(command, "alphabet must be pms or fingeralphabet")))
 }
@@ -1001,6 +1001,45 @@ mod tests {
         s.execute(SET, &json!({"text": "Peter", "annotations": []}))?;
         s.execute(REFRESH, &json!({"library": library.0, "alphabet": "fingeralphabet"}))?;
         assert_eq!(shown(&s)?, [word("Peter", "Fingeralphabet/P.png")]);
+        Ok(())
+    }
+
+    #[test]
+    fn an_exception_shows_its_picture_for_all_inflections_and_before_a_picture_of_that_name() -> Result<()> {
+        let library = TestLibrary::new("exceptions", &[("a/Freude.png", 1), ("Bank - Geld.png", 2), ("Bank - Sitz.png", 3)])?;
+        let file = library.0.join("gebaerden_ausnahmen.txt");
+        let failed = |e: std::io::Error| bad(CONVERT, e.to_string());
+        std::fs::write(&file, "# Notiz\r\nohne Strich\r\n").map_err(failed)?;
+        let mut s = Session::with_new();
+        let set = "signtext.setException";
+        assert_eq!(s.execute(set, &json!({"library": library.0, "word": "freut", "key": "a/Freude.png"}))?["word"], "freuen");
+        s.execute(set, &json!({"library": library.0, "word": "Bank", "key": "Bank - Geld.png"}))?;
+        s.execute(set, &json!({"library": library.0, "word": "bank", "key": "Bank - Sitz.png"}))?;
+        assert!(s.execute(set, &json!({"library": library.0, "word": "Bank", "key": "Weg.png"})).is_err());
+        assert!(s.execute(set, &json!({"library": library.0, "word": "a|b", "key": "a/Freude.png"})).is_err());
+
+        s.execute(CREATE, &json!({"text": "freuen freute gefreut Bank"}))?;
+        s.execute(SET, &json!({"library": library.0}))?;
+        let joy = |text| word(text, "a/Freude.png");
+        assert_eq!(shown(&s)?, [joy("freuen"), joy("freute"), joy("gefreut"), word("Bank", "Bank - Sitz.png")]);
+        assert!(sign(&s)?.annotations.iter().all(|a| !a.ambiguous));
+
+        let listed = |s: &mut Session, p: Value| s.execute("signtext.exceptions", &p);
+        let all = listed(&mut s, json!({"library": library.0}))?;
+        assert_eq!(all["exceptions"].as_array().map(Vec::len), Some(2));
+        let one = listed(&mut s, json!({"library": library.0, "word": "Freut"}))?;
+        assert_eq!((&one["word"], &one["exceptions"][0]["name"]), (&json!("freuen"), &json!("Freude")));
+
+        // A picture sorted into another folder is still found; a deleted one stays in the list.
+        std::fs::rename(library.0.join("a/Freude.png"), library.0.join("Freude.png")).map_err(failed)?;
+        std::fs::remove_file(library.0.join("Bank - Sitz.png")).map_err(failed)?;
+        let all = listed(&mut s, json!({"library": library.0}))?;
+        assert!(all["exceptions"][0]["preview"].is_null() && all["exceptions"][1]["preview"].is_string());
+
+        s.execute("signtext.removeException", &json!({"library": library.0, "word": "freuen"}))?;
+        s.execute(SET, &json!({"text": "freuen Bank", "annotations": [], "library": library.0}))?;
+        assert_eq!(shown(&s)?, [word("Bank", "Bank - Geld.png")]);
+        assert!(std::fs::read_to_string(&file).map_err(failed)?.starts_with("# Notiz\nohne Strich\n"));
         Ok(())
     }
 

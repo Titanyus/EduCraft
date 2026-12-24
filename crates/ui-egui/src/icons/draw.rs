@@ -491,6 +491,12 @@ fn draw_insert_to_design(p: &Pen, icon: Icon) -> bool {
             p.seg((7.0, 10.0), (17.0, 10.0), K);
             p.seg((7.0, 14.5), (14.0, 14.5), K);
         }
+        I::SignExceptions => {
+            for y in [5.0, 12.0, 19.0] {
+                p.seg((2.0, y), (10.0, y), K);
+                p.rect((14.5, y - 2.4, 21.5, y + 2.4), 0.8, t(O), O);
+            }
+        }
         I::CornerRadius => {
             p.line(&[(3.5, 21.0), (3.5, 14.5)], K);
             p.line(&[(14.5, 3.5), (21.0, 3.5)], K);

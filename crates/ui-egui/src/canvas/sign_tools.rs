@@ -29,11 +29,28 @@ struct Target {
 }
 
 #[derive(Clone)]
-struct Choice {
-    key: String,
-    name: String,
-    current: bool,
-    preview: Option<TextureHandle>,
+pub(crate) struct Choice {
+    pub key: String,
+    pub name: String,
+    pub current: bool,
+    pub preview: Option<TextureHandle>,
+}
+
+/// The word an exception is kept under and the picture it shows, if there is one.
+#[derive(Clone)]
+struct Pinned {
+    word: String,
+    key: Option<String>,
+}
+
+/// What a click among the pictures asks for.
+enum Pick {
+    /// The picture for this place only.
+    Here(String),
+    /// The picture for the word from now on.
+    Always(String),
+    /// No longer for the word from now on.
+    Forget,
 }
 
 type CellAt = Option<(usize, usize)>;
@@ -58,17 +75,19 @@ struct Choices {
     options: Vec<Choice>,
     error: Option<String>,
     search: Search,
+    /// `None` without a sign folder to keep exceptions in.
+    pinned: Option<Pinned>,
 }
 
 /// The search field of the choices and what it found.
 #[derive(Clone, Default)]
-struct Search {
-    query: String,
+pub(crate) struct Search {
+    pub query: String,
     /// The query `hits` belong to.
     done: String,
     /// When the query was last typed at.
-    typed: f64,
-    hits: Vec<Choice>,
+    pub typed: f64,
+    pub hits: Vec<Choice>,
 }
 
 fn shape_transform(shapes: &[Shape], id: ShapeId, parent: Affine, depth: usize) -> Option<Affine> {
@@ -285,22 +304,42 @@ fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, cell: CellAt, range
     } else {
         Err(tl!("Wähle zuerst einen Gebärdenordner aus.").into())
     };
-    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default() };
+    let pinned = text.get(range.clone()).and_then(|word| pinned(app, word));
+    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default(), pinned };
     match result {
-        Ok(values) => popup.options = choices(ui, &values),
+        Ok(values) => popup.options = choices(ui.ctx(), &values),
         Err(error) => popup.error = Some(error),
     }
     popup
 }
 
-fn choices(ui: &Ui, values: &serde_json::Value) -> Vec<Choice> {
+fn pinned(app: &mut SlideApp, word: &str) -> Option<Pinned> {
+    let params = app.with_sign_library(json!({"word": word}))?;
+    let found = app.run("signtext.exceptions", params).ok()?;
+    let key = found["exceptions"][0]["key"].as_str().map(str::to_owned);
+    Some(Pinned { word: found["word"].as_str()?.to_owned(), key })
+}
+
+/// The pin that keeps the picture `name` for the word; `true` when clicked.
+fn pin_button(ui: &mut Ui, pinned: &Pinned, choice: &Choice) -> Option<Pick> {
+    let on = pinned.key.as_ref() == Some(&choice.key);
+    let label = format!("{} „{}“: {}", tl!("Immer zeigen für"), pinned.word, choice.name);
+    IconButton::new(Icon::Pin.id())
+        .label(label)
+        .selected(on)
+        .show(ui)
+        .clicked()
+        .then(|| if on { Pick::Forget } else { Pick::Always(choice.key.clone()) })
+}
+
+pub(crate) fn choices(ctx: &egui::Context, values: &serde_json::Value) -> Vec<Choice> {
     let choice = |value: &serde_json::Value| {
         let key = value["key"].as_str()?;
         let preview =
             value["preview"].as_str().and_then(deckcraft_engine::cmd::base64_decode).and_then(|bytes| deckcraft_render::decode_image(&bytes)).map(
                 |rgba| {
                     let img = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-                    ui.ctx().load_texture("sign alternative", img, egui::TextureOptions::LINEAR)
+                    ctx.load_texture("sign alternative", img, egui::TextureOptions::LINEAR)
                 },
             );
         let name = value["name"].as_str().unwrap_or(key);
@@ -310,25 +349,30 @@ fn choices(ui: &Ui, values: &serde_json::Value) -> Vec<Choice> {
 }
 
 /// Search once typing rests for a moment, so a fast typist does not wait for every letter.
-fn update_search(app: &mut SlideApp, ui: &Ui, search: &mut Search, folder: impl FnOnce(&SlideApp, serde_json::Value) -> Option<serde_json::Value>) {
+pub(crate) fn update_search(
+    app: &mut SlideApp,
+    ctx: &egui::Context,
+    search: &mut Search,
+    folder: impl FnOnce(&SlideApp, serde_json::Value) -> Option<serde_json::Value>,
+) {
     const REST: f64 = 0.12;
     if search.query == search.done {
         return;
     }
-    let wait = search.typed + REST - ui.input(|input| input.time);
+    let wait = search.typed + REST - ctx.input(|input| input.time);
     if wait > 0.0 {
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
         return;
     }
     search.done.clone_from(&search.query);
     search.hits = folder(app, json!({"query": search.query, "limit": 3}))
         .and_then(|params| app.run("signtext.search", params).ok())
-        .map(|values| choices(ui, &values))
+        .map(|values| choices(ctx, &values))
         .unwrap_or_default();
 }
 
-/// The window with the best hits, beside the choices; the key of the picture clicked.
-fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect) -> (Rect, Option<String>) {
+/// The window with the best hits, beside the choices, and what was clicked; `pinned` adds the pins.
+fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect, pinned: Option<&Pinned>) -> (Rect, Option<Pick>) {
     const WIDTH: f32 = 330.0;
     let x = if beside.right() + 6.0 + WIDTH <= room.right() { beside.right() + 6.0 } else { (beside.left() - 6.0 - WIDTH).max(room.left()) };
     let mut picked = None;
@@ -352,7 +396,14 @@ fn show_hits(ui: &Ui, search: &Search, beside: Rect, room: Rect) -> (Rect, Optio
                             let response = ui.add_sized([92.0, 92.0], button);
                             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &hit.name));
                             if response.clicked() {
-                                picked = Some(hit.key.clone());
+                                picked = Some(Pick::Here(hit.key.clone()));
+                            }
+                            if let Some(pinned) = pinned {
+                                let size = Vec2::splat(24.0);
+                                let corner = Rect::from_min_size(response.rect.right_top() + Vec2::new(-size.x - 2.0, 2.0), size);
+                                ui.painter().rect_filled(corner, 4.0, ui.visuals().window_fill);
+                                let mut over = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+                                picked = pin_button(&mut over, pinned, hit).or(picked.take());
                             }
                             ui.add(egui::Label::new(&hit.name).truncate());
                         });
@@ -584,17 +635,17 @@ fn show_picture_choice(app: &mut SlideApp, ui: &Ui, field: Option<(Rect, String)
         params["library"] = json!(folder);
         params
     };
-    update_search(app, ui, &mut choice.search, |_, params| Some(in_folder(params)));
+    update_search(app, ui.ctx(), &mut choice.search, |_, params| Some(in_folder(params)));
     let mut hits = Rect::NOTHING;
     let mut picked = None;
     if !choice.search.done.trim().is_empty() && !choice.search.query.trim().is_empty() {
-        (hits, picked) = show_hits(ui, &choice.search, shown.response.rect, room);
+        (hits, picked) = show_hits(ui, &choice.search, shown.response.rect, room, None);
     }
     let address = json!({"id": choice.shape, "cell": [choice.cell.0, choice.cell.1]});
     if own {
         app.pick_and_run("picture", "signtable.picture", address);
         close = true;
-    } else if let Some(key) = picked {
+    } else if let Some(Pick::Here(key)) = picked {
         let mut params = in_folder(address);
         params["key"] = json!(key);
         close |= app.run("signtable.picture", params).is_ok();
@@ -850,6 +901,9 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
+                            if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
+                                app.open_dialog("signExceptions", json!({}));
+                            }
                         });
                     });
                 }
@@ -982,7 +1036,8 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     let anchor = words.iter().find(|(range, _)| range == &popup.range).map_or(frame, |(_, rect)| *rect);
     // Escape first empties the search field.
     let mut close = popup.search.query.is_empty() && ui.input(|events| events.key_pressed(egui::Key::Escape));
-    let mut replace = None;
+    let mut pick = None;
+    let mut overview = false;
     // The eye also takes away the cross of a word that needs no sign.
     let visible = !annotation(sign, &popup.range).is_some_and(|a| a.hidden);
     let mut hide = None;
@@ -1003,6 +1058,9 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         let (icon, name) = if visible { (Icon::Eye, tl!("Gebärde ausblenden")) } else { (Icon::EyeOff, tl!("Gebärde einblenden")) };
                         if IconButton::new(icon.id()).label(name).show(ui).clicked() {
                             hide = Some(visible);
+                        }
+                        if popup.pinned.is_some() {
+                            overview = IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked();
                         }
                     });
                 });
@@ -1046,19 +1104,24 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         } else {
                             egui::Button::new(&option.name)
                         };
-                        if ui.add(button.selected(option.current)).clicked() {
-                            replace = Some(option.key.clone());
-                        }
+                        ui.horizontal(|ui| {
+                            if let Some(pinned) = &popup.pinned {
+                                pick = pin_button(ui, pinned, option).or(pick.take());
+                            }
+                            if ui.add(button.selected(option.current).truncate()).clicked() {
+                                pick = Some(Pick::Here(option.key.clone()));
+                            }
+                        });
                     }
                 });
             });
         });
-    update_search(app, ui, &mut popup.search, SlideApp::with_sign_library);
+    update_search(app, ui.ctx(), &mut popup.search, SlideApp::with_sign_library);
     let mut hits = Rect::NOTHING;
     if !popup.search.done.trim().is_empty() && !popup.search.query.trim().is_empty() {
-        let (rect, picked) = show_hits(ui, &popup.search, shown.response.rect, room);
+        let (rect, picked) = show_hits(ui, &popup.search, shown.response.rect, room, popup.pinned.as_ref());
         hits = rect;
-        replace = replace.or(picked);
+        pick = pick.or(picked);
     }
     let in_hits = ui.input(|input| input.pointer.interact_pos()).is_some_and(|at| hits.contains(at));
     let mut word = address(target, *cell);
@@ -1069,12 +1132,29 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
         params["index"] = json!(index);
         let _ = app.run("signtext.removeSign", params);
     }
-    if let Some(key) = replace
-        && let Some(mut params) = app.with_sign_library(word.clone())
-    {
-        params["key"] = json!(key);
-        params["add"] = json!(popup.add);
-        close |= app.run("signtext.replaceSign", params).is_ok();
+    if overview {
+        app.open_dialog("signExceptions", json!({}));
+        close = true;
+    }
+    match pick {
+        Some(Pick::Here(key)) => close |= replace(app, &word, &key, popup.add).is_ok(),
+        Some(Pick::Always(key)) => {
+            match pin(app, target, &word, popup.pinned.as_ref().map(|pinned| pinned.word.as_str()).unwrap_or_default(), &key) {
+                Ok(()) => close = true,
+                Err(error) => popup.error = Some(error),
+            }
+        }
+        Some(Pick::Forget) => {
+            if let Some(pinned) = &mut popup.pinned
+                && let Some(params) = app.with_sign_library(json!({"word": pinned.word}))
+            {
+                match app.run("signtext.removeException", params) {
+                    Ok(_) => pinned.key = None,
+                    Err(error) => popup.error = Some(error),
+                }
+            }
+        }
+        None => {}
     }
     if let Some(hidden) = hide {
         let mut params = app.with_sign_library(word.clone()).unwrap_or(word);
@@ -1086,4 +1166,23 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
     } else if !opened {
         ui.ctx().data_mut(|d| d.insert_temp(memory, popup));
     }
+}
+
+/// Show the picture `key` at `word`, beside the others there if `add`.
+fn replace(app: &mut SlideApp, word: &serde_json::Value, key: &str, add: bool) -> Result<(), String> {
+    let mut params = app.with_sign_library(word.clone()).ok_or(tl!("Wähle zuerst einen Gebärdenordner aus."))?;
+    params["key"] = json!(key);
+    params["add"] = json!(add);
+    app.run("signtext.replaceSign", params).map(|_| ())
+}
+
+/// Keep the picture `key` for `term` and show it, also at the other places of the object that had none.
+fn pin(app: &mut SlideApp, target: Target, word: &serde_json::Value, term: &str, key: &str) -> Result<(), String> {
+    let params = app.with_sign_library(json!({"word": term, "key": key, "exact": true})).ok_or(tl!("Wähle zuerst einen Gebärdenordner aus."))?;
+    app.run("signtext.setException", params)?;
+    replace(app, word, key, false)?;
+    if let Some(params) = app.with_sign_library(json!({"id": target.shape})) {
+        app.run("signtext.refresh", params)?;
+    }
+    Ok(())
 }

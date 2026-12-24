@@ -8,7 +8,7 @@ use deckcraft_model::{Presentation, SignAnnotation, SignPicture, SignText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{bad, insert::content_type, signs};
+use super::{bad, insert::content_type, sign_exceptions::Exception, signs};
 use crate::io::{self, EntryKind};
 use crate::{Result, file_access};
 
@@ -53,6 +53,8 @@ struct Library {
     rules: Terms,
     /// N rules: names shown as their initial.
     names: BTreeMap<String, String>,
+    /// The school's own choices, which win over everything above.
+    exceptions: Terms,
 }
 
 fn checked(path: &Path) -> Result<()> {
@@ -94,9 +96,16 @@ pub(super) fn normalized(text: &str) -> String {
 }
 
 /// The words of a picture name or a rule as the lookup meets them in a text.
-fn term(name: &str) -> String {
+pub(super) fn term(name: &str) -> String {
     use unicode_segmentation::UnicodeSegmentation;
     normalized(name).replace('_', " ").unicode_words().collect::<Vec<_>>().join(" ")
+}
+
+/// The text of a file a person may have edited: older Windows editors save it in their own
+/// encoding, where umlauts are single bytes, and others put a mark in front.
+pub(super) fn decoded(bytes: Vec<u8>) -> String {
+    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| char::from(b)).collect());
+    text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text)
 }
 
 fn stem(path: &Path) -> String {
@@ -205,6 +214,7 @@ impl Library {
             letters: Terms::new(),
             rules: Terms::new(),
             names: BTreeMap::new(),
+            exceptions: Terms::new(),
         };
         for (index, (_, _, name, path)) in paths.into_iter().enumerate() {
             library.variants.entry(term(without_variant(&name))).or_default().push(index);
@@ -217,6 +227,11 @@ impl Library {
             library.paths.push(path);
         }
         library.read_rules()?;
+        for exception in super::sign_exceptions::read(root, COMMAND)? {
+            if let Some(index) = library.picture(&exception.key) {
+                library.exceptions.insert(term(&exception.word), vec![index]);
+            }
+        }
         Ok(library)
     }
 
@@ -228,9 +243,7 @@ impl Library {
             .find(|(path, kind)| *kind == EntryKind::File && path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(config)));
         let Some((path, _)) = present else { return Ok(()) };
         let bytes = read(&path, 1024 * 1024)?;
-        // Older Windows editors save it in their own encoding, where umlauts are single bytes.
-        let content = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| char::from(b)).collect());
-        for line in content.trim_start_matches('\u{feff}').lines() {
+        for line in decoded(bytes).lines() {
             let Some((kind, rule)) = line.trim().split_once(':') else { continue };
             let Some((keys, target)) = rule.split_once('|') else { continue };
             let target = term(target);
@@ -255,6 +268,7 @@ impl Library {
 
     /// The pictures of every word, best first. Names and single letters come before pictures of
     /// that name, a picture's own name before a rule, and a rule before numbered variants.
+    /// The school's own choices win over all of them.
     fn dictionary(&self) -> Terms {
         let mut out = Terms::new();
         for (name, pictures) in &self.variants {
@@ -267,6 +281,7 @@ impl Library {
         out.extend(self.exact.clone());
         out.extend(self.letters.iter().filter(|(letter, _)| letter.chars().count() == 1).map(|(k, v)| (k.clone(), v.clone())));
         out.extend(self.names.iter().filter_map(|(name, letter)| Some((name.clone(), self.letters.get(letter)?.clone()))));
+        out.extend(self.exceptions.clone());
         out.retain(|term, _| signs::is_term(term));
         out
     }
@@ -274,6 +289,12 @@ impl Library {
     /// [`Self::dictionary`] as the word lookup takes it.
     fn numbered(&self) -> serde_json::Map<String, Value> {
         self.dictionary().into_iter().map(|(key, ids)| (key, ids.iter().map(usize::to_string).collect())).collect()
+    }
+
+    /// The picture a key names; after it was moved to another folder, the one of the same file name.
+    fn picture(&self, key: &str) -> Option<usize> {
+        let name = Path::new(key).file_name();
+        self.paths.iter().position(|path| self.relative(path) == key).or_else(|| self.paths.iter().position(|path| path.file_name() == name))
     }
 
     fn relative(&self, path: &Path) -> String {
@@ -384,7 +405,9 @@ pub(super) fn search(root: &Path, query: &str, alphabet: Alphabet, limit: usize)
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let named = library.rules.get(&term(&query)).into_iter().flatten().copied().collect::<HashSet<_>>();
+    let query_term = term(&query);
+    let named =
+        [&library.rules, &library.exceptions].into_iter().filter_map(|terms| terms.get(&query_term)).flatten().copied().collect::<HashSet<_>>();
     let mut found: Vec<_> = library
         .paths
         .iter()
@@ -405,6 +428,30 @@ pub(super) fn replace_picture(doc: &mut Presentation, root: &Path, key: &str, al
     let path =
         library.paths.iter().find(|path| library.relative(path) == key).ok_or_else(|| bad(COMMAND, "Dieses Bild ist nicht mehr verfügbar."))?;
     embed(doc, path, key, read(path, MAX_IMAGE_BYTES)?)
+}
+
+pub(super) fn has_picture(root: &Path, alphabet: Alphabet, key: &str) -> Result<bool> {
+    let library = Library::open(root, alphabet)?;
+    Ok(library.paths.iter().any(|path| library.relative(path) == key))
+}
+
+/// The exceptions with name and preview of their pictures.
+pub(super) fn describe(root: &Path, alphabet: Alphabet, exceptions: &[Exception]) -> Result<Vec<Value>> {
+    if exceptions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let library = Library::open(root, alphabet)?;
+    let describe = |exception: &Exception| {
+        let path = library.picture(&exception.key).and_then(|index| library.paths.get(index));
+        let shown = path.and_then(|path| choices(&library, std::iter::once(path.as_path()), None, 1).ok()?.pop());
+        let mut entry = shown.unwrap_or_else(|| {
+            let name = Path::new(&exception.key).file_stem().and_then(|s| s.to_str());
+            json!({"key": exception.key, "name": name, "preview": null})
+        });
+        entry["word"] = json!(exception.word);
+        entry
+    };
+    Ok(exceptions.iter().map(describe).collect())
 }
 
 fn embed(doc: &mut Presentation, path: &Path, key: &str, bytes: Vec<u8>) -> Result<SignPicture> {

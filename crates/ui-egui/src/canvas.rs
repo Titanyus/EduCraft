@@ -24,7 +24,7 @@ mod media;
 pub(crate) mod picture;
 pub(crate) mod previews;
 mod rulers;
-mod sign_tools;
+pub(crate) mod sign_tools;
 pub(crate) mod text_host;
 pub(crate) mod tool;
 

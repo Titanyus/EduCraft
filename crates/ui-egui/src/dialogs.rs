@@ -38,6 +38,7 @@ mod protocol_fields;
 mod replace_fonts;
 mod reuse_slides;
 pub(crate) mod save_failure;
+mod sign_exceptions;
 mod sign_library_check;
 pub(crate) mod sign_split;
 mod sign_text;
@@ -248,6 +249,7 @@ pub(crate) fn open_now(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost,
         "customShow" => custom_shows::open(app, ctx, host, params),
         "spelling" => spelling::open(app, ctx, host, params),
         "accessibility" => accessibility::open(app, ctx, host, params),
+        "signExceptions" => sign_exceptions::open(app, ctx, host, params),
         "signLibraryCheck" => sign_library_check::open(app, ctx, host, params),
         "find" => find::open(app, ctx, host, params),
         "quit" => closing::open(app, ctx, host, craft::quit::CloseScope::Quit),
@@ -307,6 +309,7 @@ fn settle(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, spelled: &mu
     // PLAN: assumed spelling::pump(&mut SlideApp, &Context, &mut DialogHost) -> bool, true when an action was consumed (dialogs-w15)
     *spelled |= spelling::pump(app, ctx, host);
     accessibility::pump(app, ctx, host);
+    sign_exceptions::pump(app, ctx, host);
     sign_library_check::pump(app, ctx, host);
     find::pump(app, ctx, host);
     sign_split::pump(app, ctx, host);
