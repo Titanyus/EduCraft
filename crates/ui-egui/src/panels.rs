@@ -127,7 +127,12 @@ impl PaneContent<Pane> for Content<'_, '_> {
         spec.closable = matches!(pane, Pane::Task(_));
         spec.title_bar = spec.closable;
         spec.menu = false;
-        spec.collection_body = matches!(pane, Pane::Thumbs | Pane::Outline);
+        spec.collection_body = match pane {
+            Pane::Thumbs | Pane::Outline => true,
+            // Its search and filters stay in view while the icons scroll.
+            Pane::Task(id) => id == "icons",
+            Pane::Notes => false,
+        };
         if matches!(pane, Pane::Task(_)) {
             spec.edges = PaneEdges::SIDES;
         }
