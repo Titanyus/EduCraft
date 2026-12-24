@@ -41,7 +41,7 @@ pub(crate) mod save_failure;
 mod sign_exceptions;
 mod sign_library_check;
 pub(crate) mod sign_split;
-mod sign_text;
+pub(crate) mod sign_text;
 mod size_position;
 mod slide_size;
 mod spelling;

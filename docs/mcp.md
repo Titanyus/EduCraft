@@ -1,47 +1,58 @@
 # MCP server
 
 `deckcraft-cli mcp` runs a Model Context Protocol server on stdio. Every tool call goes to the open
-DeckCraft window while AI agents may use it, and otherwise to the server's own headless engine (no
-window). `--headless` always uses the headless engine; `--sample` opens the sample deck in it. Stdio
-request frames are limited to 16 MiB including the newline; oversized frames receive a JSON-RPC
-error and are drained so the next request can still be handled. Invalid UTF-8 frames receive a
-parse error.
+EduCraft window, once the teacher lets AI programs in; until then every call is refused.
+`--headless` uses the server's own engine without a window; `--sample` opens the sample deck in it.
+Stdio request frames are limited to 16 MiB including the newline; oversized frames receive a
+JSON-RPC error and are drained so the next request can still be handled. Invalid UTF-8 frames
+receive a parse error.
 
-## Agents in the open window
+## Letting AI programs in
 
-One switch serves every Craft app: *ArtCraft Launcher › Settings › AI agents*. With the suite's
-`AI-MCP` flag on, DeckCraft lets agents into its open window while that switch names it; the
-launcher also adds one `ArtCraft` entry to the MCP clients it supports, so DeckCraft writes no client
-configuration of its own.
+The switch is *Preferences › KI-Zugriff › KI-Programme dürfen EduCraft bedienen*. It is off until
+the person turns it on, and AI programs can't change it. It does not depend on the ArtCraft Launcher
+(upstream's switch).
 
 - **The window** (`crates/ui-egui/src/agents.rs`, over the framework's `AgentLink`): while the
-  switch allows it, DeckCraft serves its [control protocol](control-protocol.md) on `127.0.0.1`,
-  with a token in its settings folder, and publishes the port in `agent-connection.json` there. It
-  stops and removes the file when the switch turns off; a file a crashed run left is removed at the
-  next start. Port 0 (any free port) is the default; a taken port is tried again every few seconds.
+  switch is on, EduCraft serves its [control protocol](control-protocol.md) on `127.0.0.1`, with a
+  token in its settings folder, and publishes the port in `agent-connection.json` there. It stops
+  and removes the file when the switch turns off; a file a crashed run left is removed at the next
+  start.
 - **The client**: plain `deckcraft-cli mcp` reads that file on every tool call (the framework's
   `Live`), checks that the process it names is still running, and makes the window prove it holds
   the token before it proves it holds it too (`auth.challenge`), so the token never crosses the
   wire. A window opened after the session started is found too, unless a call already ran without
-  a window: a session that went headless stays headless, so its documents don't move under the
-  agent.
-- **While DeckCraft is closed**, the choice in *Preferences › AI Integrations* applies: open
-  DeckCraft and wait for it, work without a window, or answer with an error. `--when-closed
-  launch|headless|error` overrides it for one session.
-- **Folders**: an agent's requests in the window open and save files only in the agent folders set
-  in *Preferences › AI Integrations* (`Documents/ArtCraft/Agents/DeckCraft` when none is set). That
-  covers the engine's commands, the window's own reads and writes (`app.open`, `ui.render` and
-  screenshots with a `path`, Save to a presentation's own path) and the commands the keys and
-  clicks an agent queues fire later. The `agent_folders` tool names the folders; a headless session
-  without automation roots answers `unrestricted: true`. Agents can't change the agent settings
-  (`app.agents` refuses them from a confined request).
-- With the switch off, or without the `AI-MCP` flag, nothing listens and plain `mcp` runs headless.
-  A window started with `--control` serves that channel for the whole run instead, and Preferences
-  says the launch options manage it. A nightly and a run with `DECKCRAFT_NO_PREFS` let no agents in.
+  a window: a session that went headless stays headless.
+- **While EduCraft is closed**, the client opens it and waits for it. `--when-closed
+  launch|headless|error` chooses another way for one session; `whenAppClosed` in `agents.json` for
+  every session.
+- **Folders**: requests save only in the folder set on the same page (`Documents/ArtCraft/Agents/DeckCraft`
+  when none is set) and open files only from it and from the folders for signs, pictures and icons
+  in *Preferences › Verzeichnisse*. That covers the engine's commands, the window's own reads and
+  writes and the commands the keys and clicks an agent queues fire later. A change an agent makes
+  to those folders is undone. The sign folder is read-only for agents, so they can't store
+  exceptions (`signtext.setException`). The `agent_folders` tool names all folders.
+- A window started with `--control` serves that channel for the whole run instead. A nightly and a
+  run with `DECKCRAFT_NO_PREFS` let no agents in.
 
 The settings live in `agents.json` in the settings folder (`%APPDATA%\DeckCraft`,
 `~/Library/Application Support/DeckCraft`, `~/.config/deckcraft`), written by the app and read by
 the CLI.
+
+## What AI programs get to see
+
+Texts go to the provider of the AI program. Pictures don't (`crates/engine/src/agent.rs`): the
+signs show real people. `render_slide` draws a grey field for every picture, replies carry no
+previews and no file or picture data, and `screenshot` is refused. Signs and pictures are known by
+file name. This holds for the window and for the headless session, not for a `--control` window. An
+exported file holds the real pictures, as it must; it stays in the agent folder.
+
+The same file completes a sign command with the chosen folders where it names none, and refuses a
+parameter a sign or icon command doesn't document.
+
+`guide` returns `crates/mcp/src/guide.md`: what sign text, recipe page and cover sheet are, the
+values of the toolbox, and the way from a topic to a worksheet or a small presentation. The server's
+`instructions` point to it, since some clients don't show the instructions to the model.
 
 ## `--connect` (deprecated)
 
@@ -123,18 +134,19 @@ files it was given rather than guarding against other software on the computer.
 
 | Tool | What it does |
 |---|---|
+| `guide` | Signs, worksheets, recipes and small presentations explained; read first for school material |
 | `list_commands` | Every command (id, label, menu, shortcut, params doc), optionally filtered |
 | `run_command` | Run one command: `{command, params}` — every menu item, ribbon button and gesture is a command |
 | `batch` | Run several commands in order and stop at the first error |
 | `new_presentation`, `open_presentation`, `save_presentation`, `export` | Files: native `.deckcraft`, PowerPoint `.pptx`, PDF (slides, notes pages, handouts), PNG/JPEG, outline, animated GIF (size, seconds per slide, loop, slides) |
 | `inspect_document`, `inspect_slide` | Structure of the deck / one slide (shapes, text, placeholders, animations) |
 | `list_presentations` | The open presentations: index, title, path (null when untitled), dirty, active |
-| `render_slide` | A slide as an image the model can look at |
+| `render_slide` | A slide as an image the model can look at, with grey fields for pictures |
 | `add_slide`, `go_to_slide` | Slides by layout |
 | `add_shape`, `add_text_box`, `set_text` | Shapes and text |
 | `insert_picture`, `insert_table`, `insert_chart` | Content |
 | `select`, `pointer`, `select_tool`, `key`, `type_text` | The same selection, mouse and keyboard paths as the UI |
-| `screenshot` | The whole window, UI included (open window) |
+| `screenshot` | The whole window, UI included (only with `--connect`) |
 | `call_app` | Any [control protocol](control-protocol.md) method (open window) |
 | `agent_folders` | Where the app opens and saves files for agents (`read_folder`, `write_folder`) |
 

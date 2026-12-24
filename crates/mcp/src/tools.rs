@@ -60,16 +60,23 @@ fn tool(name: &str, title: &str, desc: &str, schema: Value, read_only: bool) -> 
     json!({"name": name, "title": title, "description": desc, "inputSchema": schema, "annotations": {"title": title, "readOnlyHint": read_only, "openWorldHint": false}})
 }
 
-/// The `agent_folders` tool's description: the suite's own words on the desktop.
-#[cfg(not(target_arch = "wasm32"))]
-const FOLDERS_DESCRIPTION: &str = craft::control::agents::FOLDERS_TOOL_DESCRIPTION;
-#[cfg(target_arch = "wasm32")]
-const FOLDERS_DESCRIPTION: &str = "Where this session opens and saves files for agents (read_folder, write_folder; null for none).";
+const FOLDERS_DESCRIPTION: &str = "Where this session opens and saves files (read_folder, write_folder; null for none), and the folders the \
+teacher chose for signs, pictures and icons. Sign commands use the chosen folders by themselves.";
 
-const APP_ONLY: &str = " Needs the open EduCraft window (AI agents on in ArtCraft Launcher › Settings › AI agents).";
+/// What sign text, recipe page and cover sheet are, and how to get from a topic to a worksheet.
+pub const GUIDE: &str = include_str!("guide.md");
+
+const APP_ONLY: &str = " Needs the open EduCraft window (AI access on in Preferences › KI-Zugriff).";
 
 pub fn tool_definitions() -> Vec<Value> {
     vec![
+        tool(
+            "guide",
+            "Guide to signs and worksheets",
+            "Read this first when the task involves worksheets, sign language pictures (Gebärden), recipe pages (Rezeptseite), recipe cover sheets (Rezept-Deckblatt) or small presentations for school. It explains EduCraft's own objects, which no other program has.",
+            obj(json!({}), &[]),
+            true,
+        ),
         tool(
             "list_commands",
             "List commands",
@@ -176,7 +183,7 @@ pub fn tool_definitions() -> Vec<Value> {
         tool(
             "render_slide",
             "Render slide",
-            "Render a slide to a PNG image and return it, to check your work visually.",
+            "Render a slide to a PNG image and return it, to check the layout. Every picture shows as a grey field: photos are not given to AI programs.",
             obj(
                 json!({"slide": int("Slide index (default: current)"), "scale": num("Pixels per point (default 1 = 960×540 for 16:9)"), "edit": boolean("Show placeholder prompts like the editor")}),
                 &[],
@@ -292,7 +299,15 @@ pub fn tool_definitions() -> Vec<Value> {
             obj(json!({"text": string("Text")}), &["text"]),
             false,
         ),
-        tool("screenshot", "Screenshot", &format!("Screenshot of the whole EduCraft window (UI included).{APP_ONLY}"), obj(json!({}), &[]), true),
+        tool(
+            "screenshot",
+            "Screenshot",
+            &format!(
+                "Screenshot of the whole EduCraft window (UI included). Refused while the window serves AI programs, because photos could be seen; use render_slide.{APP_ONLY}"
+            ),
+            obj(json!({}), &[]),
+            true,
+        ),
         tool(
             "call_app",
             "Call app method",
@@ -351,6 +366,7 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, a: &Value) -> ToolResult {
         return ToolResult::error(msg);
     }
     match name {
+        "guide" => ToolResult::text(GUIDE),
         "list_commands" => wrap(b.call("engine.commands", json!({})).map(|v| {
             let f = a.get("filter").and_then(Value::as_str).unwrap_or("").to_lowercase();
             Value::Array(

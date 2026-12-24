@@ -1,10 +1,10 @@
-//! Agents in the open window: the link follows the launcher's switch, agent requests and the input
+//! Agents in the open window: the link follows the KI-Zugriff switch, agent requests and the input
 //! they queue stay inside the agent folders, and agents can't change the agent settings.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use craft::automation::agents::{AgentSettings, AgentSwitch, CONNECTION_FILE, read_connection};
+use craft::automation::agents::{AgentSettings, CONNECTION_FILE, read_connection};
 use craft::automation::client::ControlClient;
 use craft::host::NoPickFiles;
 use deckcraft_engine::file_access::{self, AutomationRoots};
@@ -36,9 +36,9 @@ fn s(p: PathBuf) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// A window with the desktop's (confined) file service whose agents link follows `switch`, with
+/// A window with the desktop's (confined) file service that lets agents in when `allowed`, with
 /// `in` and `out` as the agent folders; the settings it saves land in the returned list.
-fn window_with_agents(base: &Path, switch: AgentSwitch) -> (Harness, Arc<Mutex<Vec<AgentSettings>>>) {
+fn window_with_agents(base: &Path, allowed: bool) -> (Harness, Arc<Mutex<Vec<AgentSettings>>>) {
     let mut harness = harness_with(
         deckcraft_engine::Session::new(),
         crate::Services::default(),
@@ -46,6 +46,7 @@ fn window_with_agents(base: &Path, switch: AgentSwitch) -> (Harness, Arc<Mutex<V
         |platform| platform.host = platform.host.clone().with_files(Arc::new(ConfinedFiles::new(Arc::new(NoPickFiles::default())))),
     );
     let mut settings = AgentSettings::default();
+    settings.allow_agent_control = allowed;
     settings.read_root = s(base.join("in"));
     settings.write_root = s(base.join("out"));
     let saved = Arc::new(Mutex::new(Vec::new()));
@@ -54,7 +55,7 @@ fn window_with_agents(base: &Path, switch: AgentSwitch) -> (Harness, Arc<Mutex<V
         into.lock().unwrap().push(settings.clone());
         Ok(())
     });
-    let agents = Agents::new(Some(base.join("settings")), "DeckCraft test".into(), switch, settings, save).with_default_folder(None);
+    let agents = Agents::new(Some(base.join("settings")), "EduCraft test".into(), settings, save).with_default_folder(None);
     harness.state_mut().with_agents(agents);
     harness.run_steps(2);
     (harness, saved)
@@ -89,13 +90,13 @@ fn agent_request(harness: &mut Harness, client: &mut Option<ControlClient>, meth
     r
 }
 
-// With the launcher's switch naming DeckCraft, the window serves agents on loopback and publishes
+// While the person lets agents in, the window serves agents on loopback and publishes
 // where; their requests open and save only inside the agent folders, the window's own file
 // service included, while the person is not confined.
 #[test]
 fn agents_reach_the_window_only_inside_the_agent_folders() {
     let base = folders("on");
-    let (mut harness, _) = window_with_agents(&base, AgentSwitch::fixed(true, true));
+    let (mut harness, _) = window_with_agents(&base, true);
     let mut client = Some(agent_client(&base, &harness));
 
     let inside = agent_request(&mut harness, &mut client, "app.open", json!({"path": s(base.join("in/a.deckcraft"))}));
@@ -120,7 +121,7 @@ fn agents_reach_the_window_only_inside_the_agent_folders() {
 #[test]
 fn input_an_agent_queues_stays_inside_the_agent_folders() {
     let base = folders("input");
-    let (mut harness, _) = window_with_agents(&base, AgentSwitch::fixed(true, true));
+    let (mut harness, _) = window_with_agents(&base, true);
     let theirs = base.join("outside/b.deckcraft");
     let before = std::fs::read(&theirs).unwrap();
     harness.state_mut().run("file.open", json!({"path": s(theirs.clone())})).unwrap();
@@ -139,7 +140,7 @@ fn input_an_agent_queues_stays_inside_the_agent_folders() {
 #[test]
 fn with_the_switch_off_nothing_listens() {
     let base = folders("off");
-    let (harness, _) = window_with_agents(&base, AgentSwitch::fixed(true, false));
+    let (harness, _) = window_with_agents(&base, false);
     assert!(harness.state().control.is_none());
     assert_eq!(harness.state().agents.as_ref().and_then(|a| a.status().port), None);
     assert!(!base.join("settings").join(CONNECTION_FILE).exists());
@@ -151,7 +152,7 @@ fn with_the_switch_off_nothing_listens() {
 #[test]
 fn app_agents_saves_and_agents_cannot_change_it() {
     let base = folders("prefs");
-    let (mut harness, saved) = window_with_agents(&base, AgentSwitch::fixed(true, false));
+    let (mut harness, saved) = window_with_agents(&base, false);
     let app = harness.state_mut();
     let r = super::command(app, &json!({"whenAppClosed": "headless"})).unwrap();
     assert_eq!(r["settings"]["whenAppClosed"], "headless");
@@ -162,7 +163,40 @@ fn app_agents_saves_and_agents_cannot_change_it() {
     let widened = file_access::confine(Some(&roots), || super::command(app, &json!({"readRoot": s(base.clone())})));
     assert!(widened.is_err_and(|e| e.contains("can't change the agent settings")));
     assert_eq!(saved.lock().unwrap().len(), 1, "nothing more was saved");
+    let allowed = file_access::confine(Some(&roots), || super::command(app, &json!({"allowAgentControl": true})));
+    assert!(allowed.is_err(), "agents can't let themselves in");
     // Reading them is fine.
     assert!(file_access::confine(Some(&roots), || super::command(app, &json!({}))).is_ok());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// The sign folder of Preferences is open to an agent without being named, no photo of it reaches
+// the agent, and the agent can't point it at another folder to read there.
+#[test]
+fn agents_use_the_chosen_sign_folder_but_never_see_or_move_it() {
+    let base = folders("signs");
+    let png = deckcraft_engine::render::Image { width: 8, height: 10, pixels: [250, 0, 0, 255].repeat(80) }.to_png();
+    std::fs::write(base.join("outside/Apfel.png"), png).unwrap();
+    let (mut harness, _) = window_with_agents(&base, true);
+    harness.state_mut().ui.sign_library = Some(s(base.join("outside")));
+    harness.state_mut().run("file.new", json!({})).unwrap();
+    harness.run_steps(2);
+    let mut client = Some(agent_client(&base, &harness));
+    let mut run = |harness: &mut Harness, command: &str, params: Value| {
+        agent_request(harness, &mut client, "engine.execute", json!({"command": command, "params": params}))
+    };
+    let made = run(&mut harness, "signtext.create", json!({"text": "Apfel essen"})).unwrap();
+    assert_eq!(made["unresolved"].as_array().map(Vec::len), Some(1), "{made}");
+    let found = run(&mut harness, "signtext.search", json!({"query": "Apfel"})).unwrap();
+    assert!(found[0]["name"] == "Apfel" && found[0].get("preview").is_none(), "{found}");
+    let shot = agent_request(&mut harness, &mut client, "ui.screenshot", json!({}));
+    assert!(shot.is_err_and(|e| e.contains("render_slide")));
+
+    let _ = agent_request(&mut harness, &mut client, "app.open", json!({}));
+    let _ = agent_request(&mut harness, &mut client, "ui.dialog.open", json!({"id": "preferences"}));
+    let set =
+        agent_request(&mut harness, &mut client, "ui.dialog.set", json!({"id": "preferences", "field": "signLibrary", "value": s(base.clone())}));
+    harness.run_steps(6);
+    assert_eq!(harness.state().ui.sign_library, Some(s(base.join("outside"))), "{set:?}");
     let _ = std::fs::remove_dir_all(&base);
 }

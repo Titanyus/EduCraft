@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use craft::automation::screenshot::settle_ms;
 use craft::ui::runtime::{frame, windows::WindowHost};
+use deckcraft_engine::agent::MaterialFolders;
 use deckcraft_engine::file_access::{self, AutomationRoots};
 
 use super::SlideApp;
@@ -29,10 +30,11 @@ impl SlideApp {
         let roots = self.control_roots.clone();
         while host.injected_idle() {
             let Some(request) = channel.next_request() else { break };
-            let reply = file_access::confine(roots.as_ref(), || control::handle(self, ctx, &request));
-            // The keys and clicks it queued fire their commands in later passes: they stay held to the folders.
+            let reply = self.confined(roots.as_ref(), |app| control::handle(app, ctx, &request));
+            // The keys and clicks it queued fire their commands in later passes, and so does what it sets in a
+            // dialog: they stay held to the folders.
             if let Some(roots) = &roots
-                && !host.injected_idle()
+                && (!host.injected_idle() || (request.method.starts_with("ui.") && request.method != "ui.render"))
             {
                 self.agent_input = Some(AgentInput { roots: roots.clone(), idle_since: None });
             }
@@ -43,6 +45,29 @@ impl SlideApp {
         let finished = channel.captures.drain(craft::ui::runtime::motion::now(), document);
         control::finish_captures(self, &mut channel, finished);
         self.control = Some(channel);
+    }
+
+    /// The folders of signs, pictures and icons in use.
+    pub(crate) fn material_folders(&self) -> MaterialFolders {
+        let icons = self.icon_library.default_folder().map(|folder| folder.to_string_lossy().into_owned());
+        MaterialFolders {
+            sign_library: self.ui.sign_library.clone(),
+            sign_alphabet: crate::dialogs::sign_text::alphabet(&self.ui.sign_alphabet).to_owned(),
+            picture_library: self.ui.picture_library.clone(),
+            icon_library_folder: self.ui.icon_library_folder.clone().or(icons),
+        }
+    }
+
+    /// Runs `pass` with `roots` in force. The chosen folders are open to agents, so while `roots`
+    /// hold one, a change to those folders is undone: only the person widens what agents can read.
+    pub(crate) fn confined<T>(&mut self, roots: Option<&Arc<AutomationRoots>>, pass: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(roots) = roots else { return pass(self) };
+        let ui = &self.ui;
+        let before = (ui.home_folder.clone(), ui.sign_library.clone(), ui.picture_library.clone(), ui.icon_library_folder.clone());
+        let result = file_access::confine(Some(roots), || pass(self));
+        let ui = &mut self.ui;
+        (ui.home_folder, ui.sign_library, ui.picture_library, ui.icon_library_folder) = before;
+        result
     }
 
     /// The folders in force for this pass: the agent folders while input an agent queued is still
@@ -71,7 +96,7 @@ impl SlideApp {
         }
     }
 
-    /// Lets agents into this window while the ArtCraft Launcher's switch names DeckCraft
+    /// Lets agents into this window while the person lets AI programs in
     /// ([`crate::agents`]): their requests, the input they queue and the files the window opens and
     /// saves for them stay inside the agent folders.
     #[cfg(not(target_arch = "wasm32"))]

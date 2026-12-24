@@ -1,5 +1,6 @@
 //! An in-process engine session that answers the engine-level control-channel methods itself.
 
+use deckcraft_engine::agent::{self, MaterialFolders};
 use deckcraft_engine::{Mods, PointerEvent, PointerKind, Session, ToolKind};
 use std::sync::Arc;
 
@@ -12,6 +13,8 @@ use crate::backend::Backend;
 pub struct Headless {
     pub session: Session,
     roots: Option<Arc<AutomationRoots>>,
+    /// The folders of signs, pictures and icons chosen in the app.
+    folders: MaterialFolders,
 }
 
 impl Default for Headless {
@@ -23,7 +26,7 @@ impl Default for Headless {
 /// The method the `agent_folders` tool calls: the folders this session's file commands may use.
 pub const FOLDERS_METHOD: &str = "agent.folders";
 /// What a tool that needs the window says in a session without one.
-pub const NEEDS_WINDOW: &str = "it needs the open EduCraft window: open EduCraft with AI agents on (ArtCraft Launcher › Settings › AI agents) \
+pub const NEEDS_WINDOW: &str = "it needs the open EduCraft window: open EduCraft with AI access on (Preferences › KI-Zugriff) \
 and run `deckcraft-cli mcp` without --headless";
 
 /// The `agent_folders` answer of a headless session confined to `roots` (`None`: not confined):
@@ -90,18 +93,24 @@ pub fn tool_kind(name: &str, preset: Option<&str>) -> Option<ToolKind> {
 
 impl Headless {
     pub fn new() -> Self {
-        Self { session: Session::new(), roots: None }
+        Self { session: Session::new(), roots: None, folders: MaterialFolders::default() }
     }
 
     /// A session with a fresh presentation.
     pub fn with_document() -> Self {
-        Self { session: Session::with_new(), roots: None }
+        Self { session: Session::with_new(), roots: None, folders: MaterialFolders::default() }
     }
 
     /// Confine every file the session's commands read and write to `roots`
     /// (`deckcraft-cli mcp --automation-read-root … --automation-write-root …`).
     pub fn with_automation_roots(mut self, roots: Option<Arc<AutomationRoots>>) -> Self {
         self.roots = roots;
+        self
+    }
+
+    /// Look up signs and pictures in `folders` where a command names no folder itself.
+    pub fn with_folders(mut self, folders: MaterialFolders) -> Self {
+        self.folders = folders;
         self
     }
 
@@ -143,7 +152,7 @@ impl Headless {
         }
         let scale = p.get("scale").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.05, 8.0);
         let img = deckcraft_engine::render::render_slide(
-            &st.doc,
+            &agent::without_pictures(&st.doc),
             i,
             &deckcraft_engine::render::RenderOpts { scale, edit: p.get("edit").and_then(Value::as_bool).unwrap_or(false), ..Default::default() },
         );
@@ -176,7 +185,8 @@ impl Headless {
             "engine.execute" | "command" | "ui.menu.invoke" => {
                 let id = s(p, "command").or(s(p, "id")).ok_or("missing `command`")?.to_string();
                 let cp = p.get("params").cloned().filter(|v| !v.is_null()).unwrap_or(json!({}));
-                self.exec(&id, &cp)
+                let folders = self.folders.clone();
+                agent::execute(&id, cp, &folders, |id, params| self.exec(id, &params))
             }
             "engine.commands" => Ok(serde_json::to_value(self.session.commands()).unwrap_or_default()),
             "document.inspect" => self.exec("document.inspect", &json!({})),
@@ -200,7 +210,15 @@ impl Headless {
             "app.save" => self.exec("file.save", p),
             "app.export" => self.exec("file.export", p),
             "ui.inspect" => Ok(json!({"headless": true, "tool": serde_json::to_value(&self.session.tool.kind).unwrap_or_default()})),
-            FOLDERS_METHOD => Ok(headless_folders(self.roots.as_deref())),
+            FOLDERS_METHOD => {
+                let mut answer = headless_folders(self.roots.as_deref());
+                if let (Value::Object(answer), Value::Object(chosen)) = (&mut answer, self.folders.answer(None, None)) {
+                    for (key, folder) in chosen {
+                        answer.entry(key).or_insert(folder);
+                    }
+                }
+                Ok(answer)
+            }
             m if m.starts_with("ui.") || m.starts_with("app.") => Err(format!("`{m}`: {NEEDS_WINDOW}")),
             other => Err(format!("unknown method `{other}`")),
         }

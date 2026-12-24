@@ -7,13 +7,14 @@
 //! Screenshots resolve the app's window names before entering the library's capture queue.
 //! See `docs/control-protocol.md` for the methods and reply shapes.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::automation::control::{ControlChannel, ControlRequest, Reply};
 use craft::automation::screenshot::{DocumentId, Finished, ScreenshotParams};
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
-use deckcraft_engine::{Mods, PointerEvent};
+use deckcraft_engine::{Mods, PointerEvent, agent, file_access};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
@@ -100,8 +101,14 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
         "engine.execute" | "ui.menu.invoke" | "command" => {
             let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
             let params = p.get("params").cloned().filter(|v| !v.is_null()).unwrap_or(json!({}));
-            wrap(app.run(id, params))
+            if file_access::current().is_none() {
+                return wrap(app.run(id, params));
+            }
+            let folders = app.material_folders();
+            wrap(agent::execute(id, params, &folders, |id, params| app.run(id, params)))
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        "agent.folders" => ok(crate::agents::folders(app)),
         "engine.commands" => ok(all_commands(app)),
         "document.inspect" => wrap(app.run("document.inspect", json!({}))),
         "ui.inspect" => ok(inspect(app, ctx)),
@@ -223,8 +230,9 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
             if i >= d.doc.slides.len() {
                 return err(format!("no slide {i}"));
             }
+            let seen = if file_access::current().is_some() { agent::without_pictures(&d.doc) } else { Cow::Borrowed(d.doc.as_ref()) };
             let (png, w, h) = deckcraft_engine::cmd::file::render_png(
-                &d.doc,
+                &seen,
                 i,
                 p.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
                 p.get("edit").and_then(Value::as_bool).unwrap_or(false),
@@ -400,6 +408,9 @@ fn window_input(app: &mut SlideApp, ctx: &egui::Context, host: &WindowHost, meth
         return Some(err(error));
     }
     if method == "ui.screenshot" {
+        if file_access::current().is_some() {
+            return Some(err(agent::NO_SCREENSHOT));
+        }
         let params = match ScreenshotParams::from_params(&params) {
             Ok(params) => params,
             Err(error) => return Some(err(error)),
