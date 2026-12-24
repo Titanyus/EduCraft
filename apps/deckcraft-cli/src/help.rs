@@ -126,8 +126,8 @@ calls it.
     Subcommand {
         name: "app",
         usage: "app [--port PORT] [--control-token TOKEN | --control-token-file PATH] (COMMAND [PARAMS] | --method METHOD [PARAMS])",
-        summary: "run a command in the DeckCraft app started with --control",
-        details: "Sends one request to the DeckCraft app started with `deckcraft --control PORT` (port 7979 by default)
+        summary: "run a command in the EduCraft app started with --control",
+        details: "Sends one request to the EduCraft app started with `educraft --control PORT` (port 7979 by default)
 and prints its answer as JSON. COMMAND [PARAMS] runs a command, as run --cmd does; --method METHOD
 [PARAMS] calls a control-channel method such as ui.screenshot. PARAMS is a JSON object.
 
@@ -143,19 +143,19 @@ Start the app with --control-token-file PATH to have it create or read that file
         name: "mcp",
         usage: "mcp [--headless] [--when-closed launch|headless|error] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...",
         summary: "serve the commands to an agent over MCP on stdio",
-        details: "Runs a Model Context Protocol server on stdin and stdout. Every tool call goes to the open DeckCraft
+        details: "Runs a Model Context Protocol server on stdin and stdout. Every tool call goes to the open EduCraft
 window while AI agents may use it (ArtCraft Launcher > Settings > AI agents), found through the
 connection file the window publishes in its settings folder: no port or token to configure, and a
 window opened after the session started is found too. Otherwise the call runs on a presentation
 without a window, and the session stays there, so its documents don't move under the agent: a
-window opened after a call ran without one is not used by that session. While agents may use DeckCraft but it is closed, the choice in Preferences > AI
-Integrations applies (open DeckCraft, work without a window in the agent folders, or an error);
+window opened after a call ran without one is not used by that session. While agents may use EduCraft but it is closed, the choice in Preferences > AI
+Integrations applies (open EduCraft, work without a window in the agent folders, or an error);
 --when-closed overrides it. Files the open window opens and saves for agents stay in the agent
 folders set there (Documents/ArtCraft/Agents/DeckCraft when none is set); the agent_folders tool
 names them. --headless always works without a window. --sample opens the sample presentation
 without a window.
 
---connect PORT (or host:port; deprecated, removed in a later release) drives the DeckCraft app
+--connect PORT (or host:port; deprecated, removed in a later release) drives the EduCraft app
 started with --control PORT. It requires the app's per-launch token: --control-token-file PATH
 reads its token file, or --control-token TOKEN supplies it directly. DECKCRAFT_CONTROL_TOKEN and
 DECKCRAFT_CONTROL_TOKEN_FILE supply fallbacks when their corresponding flags are absent.
@@ -178,8 +178,8 @@ median and slowest of N runs (5 by default, 1 to 1000) as a table, or as JSON wi
     Subcommand {
         name: "links",
         usage: "links",
-        summary: "print the DeckCraft community and project links",
-        details: "Prints the DeckCraft community and project links.",
+        summary: "print the EduCraft community and project links",
+        details: "Prints the EduCraft community and project links.",
     },
     Subcommand { name: "version", usage: "--version", summary: "print the version", details: "Prints the version of deckcraft-cli." },
 ];
@@ -198,7 +198,7 @@ pub fn overview() -> String {
     let list: Vec<String> =
         SUBCOMMANDS.iter().map(|s| format!("  {:<width$}  {}", s.usage.split(' ').next().unwrap_or_default(), s.summary)).collect();
     format!(
-        "deckcraft-cli works on DeckCraft presentations (.deckcraft, .pptx) without a window.
+        "deckcraft-cli works on EduCraft presentations (.deckcraft, .pptx) without a window.
 
 {}
 

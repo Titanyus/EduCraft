@@ -66,7 +66,7 @@ const FOLDERS_DESCRIPTION: &str = craft::control::agents::FOLDERS_TOOL_DESCRIPTI
 #[cfg(target_arch = "wasm32")]
 const FOLDERS_DESCRIPTION: &str = "Where this session opens and saves files for agents (read_folder, write_folder; null for none).";
 
-const APP_ONLY: &str = " Needs the open DeckCraft window (AI agents on in ArtCraft Launcher › Settings › AI agents).";
+const APP_ONLY: &str = " Needs the open EduCraft window (AI agents on in ArtCraft Launcher › Settings › AI agents).";
 
 pub fn tool_definitions() -> Vec<Value> {
     vec![
@@ -292,7 +292,7 @@ pub fn tool_definitions() -> Vec<Value> {
             obj(json!({"text": string("Text")}), &["text"]),
             false,
         ),
-        tool("screenshot", "Screenshot", &format!("Screenshot of the whole DeckCraft window (UI included).{APP_ONLY}"), obj(json!({}), &[]), true),
+        tool("screenshot", "Screenshot", &format!("Screenshot of the whole EduCraft window (UI included).{APP_ONLY}"), obj(json!({}), &[]), true),
         tool(
             "call_app",
             "Call app method",

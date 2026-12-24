@@ -10,6 +10,7 @@ use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDia
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use deckcraft_engine::cmd::insert::{album_check_item_count, album_check_picture_bytes, album_check_text, album_check_total_bytes};
+use deckcraft_model::theme::theme_label;
 use serde_json::{Value, json};
 
 use crate::SlideApp;
@@ -269,7 +270,7 @@ pub(crate) fn open(app: &SlideApp, ctx: &egui::Context, params: &Value) -> Hoste
             ),
             Param::new("captions", tl!("Captions under pictures"), ParamKind::bool(false)),
             Param::new("grayscale", tl!("ALL pictures black and white"), ParamKind::bool(false)),
-            choice("theme", tl!("Album theme"), "DeckCraft", &ALBUM_THEMES.iter().map(|name| (*name, *name)).collect::<Vec<_>>()),
+            choice("theme", tl!("Album theme"), "DeckCraft", &ALBUM_THEMES.iter().map(|name| (*name, theme_label(name))).collect::<Vec<_>>()),
             Param::new("album", "Album", ParamKind::int(None, None, 0)).shown(false),
             Param::new("editing", "Editing an album", ParamKind::bool(false)).shown(false),
             Param::new("themeWas", "Opening theme", ParamKind::text("")).shown(false),

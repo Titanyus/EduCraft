@@ -34,9 +34,11 @@ use crate::headless::Headless;
 /// The id the ArtCraft Launcher's app list names DeckCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "deckcraft";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/DeckCraft`).
-pub const APP_NAME: &str = "DeckCraft";
+pub const APP_NAME: &str = "EduCraft";
+/// The default agent folder keeps DeckCraft's name, so an existing one stays in use.
+const FOLDER_NAME: &str = "DeckCraft";
 /// The desktop app's file name beside the CLI (without `.exe`).
-pub const APP_EXE: &str = "deckcraft";
+pub const APP_EXE: &str = "educraft";
 pub use crate::headless::{FOLDERS_METHOD, NEEDS_WINDOW};
 
 /// Whether the person lets agents use DeckCraft now: with the suite's `AI-MCP` flag, the
@@ -87,10 +89,10 @@ impl Window {
             return Err(format!("{} answered the challenge without a proof; the agent token was not used", self.addr));
         };
         if !security::proof_matches(&self.token, ProofRole::Server, &client_nonce, &server_nonce, &server_proof) {
-            return Err(format!("{} could not prove it holds DeckCraft's agent token; nothing was sent to it", self.addr));
+            return Err(format!("{} could not prove it holds EduCraft's agent token; nothing was sent to it", self.addr));
         }
         let proof = security::handshake_proof(&self.token, ProofRole::Client, &client_nonce, &server_nonce).map_err(|e| e.to_string())?;
-        round_trip(&mut conn, 0, security::AUTH_METHOD, json!({"proof": proof}))?.map_err(|e| format!("DeckCraft refused the agent token: {e}"))?;
+        round_trip(&mut conn, 0, security::AUTH_METHOD, json!({"proof": proof}))?.map_err(|e| format!("EduCraft refused the agent token: {e}"))?;
         self.conn = Some(conn);
         Ok(())
     }
@@ -152,7 +154,7 @@ fn read_line(reader: &mut BufReader<TcpStream>, deadline: Instant) -> Result<Vec
 impl Backend for Window {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         if self.conn.is_none() {
-            self.connect().map_err(|e| format!("the DeckCraft window is not reachable: {e}; `{method}`: nothing was sent"))?;
+            self.connect().map_err(|e| format!("the EduCraft window is not reachable: {e}; `{method}`: nothing was sent"))?;
         }
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -163,7 +165,7 @@ impl Backend for Window {
             Err(e) => {
                 self.conn = None;
                 Err(format!(
-                    "lost the connection to the DeckCraft window ({e}); `{method}` may or may not have run: check the document before retrying"
+                    "lost the connection to the EduCraft window ({e}); `{method}` may or may not have run: check the document before retrying"
                 ))
             }
         }
@@ -174,7 +176,7 @@ impl Backend for Window {
     }
 
     fn describe(&self) -> String {
-        format!("the open DeckCraft window ({})", self.addr)
+        format!("the open EduCraft window ({})", self.addr)
     }
 }
 
@@ -217,7 +219,7 @@ impl LiveConfig {
             launch: None,
             launch_timeout: shared::LAUNCH_TIMEOUT,
             allowed: allowed_now,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            default_folder: craft::control::agents::default_folder(FOLDER_NAME),
             headless: Box::new(|roots| Headless::with_document().with_automation_roots(roots)),
         }
     }
@@ -283,7 +285,7 @@ impl Backend for LiveBackend {
     }
 
     fn describe(&self) -> String {
-        "the open DeckCraft window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open EduCraft window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
     }
 }
 

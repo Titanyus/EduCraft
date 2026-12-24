@@ -24,9 +24,9 @@ impl Misplaced {
     pub fn message(&self) -> &'static str {
         match self {
             Self::Volume => {
-                "DeckCraft is running from a mounted volume or disk image: drag it to Applications, eject the volume and reopen it to make it the default app"
+                "EduCraft is running from a mounted volume or disk image: drag it to Applications, eject the volume and reopen it to make it the default app"
             }
-            Self::Translocated => "DeckCraft is running from a temporary location: move it to Applications and reopen it to make it the default app",
+            Self::Translocated => "EduCraft is running from a temporary location: move it to Applications and reopen it to make it the default app",
         }
     }
 }

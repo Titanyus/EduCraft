@@ -3,9 +3,14 @@ name = "deckcraft"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "DeckCraft desktop app"
+description = "EduCraft desktop app"
 publish = false
-default-run = "deckcraft"
+default-run = "educraft"
+
+# The program is called EduCraft; the package keeps the name of DeckCraft, which it is based on.
+[[bin]]
+name = "educraft"
+path = "src/main.rs"
 
 [lints]
 workspace = true
@@ -26,7 +31,7 @@ chrono = { workspace = true }
 thiserror = { workspace = true }
 
 [build-dependencies]
-# Icon + VERSIONINFO for deckcraft.exe; build.rs only uses it when the target is Windows.
+# Icon + VERSIONINFO for educraft.exe; build.rs only uses it when the target is Windows.
 winresource = "0.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

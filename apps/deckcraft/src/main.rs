@@ -2,7 +2,7 @@
 //!
 //! Usage: `deckcraft [--control <port>] [--control-token <token> | --control-token-file <path>] [--sample] [--show] [files…]`
 //! A PowerPoint Show (`.ppsx`) given last starts its slide show, as a double-click does in PowerPoint.
-//! `deckcraft --help` prints the flags and exits. `deckcraft --version` prints the version and exits.
+//! `educraft --help` prints the flags and exits. `educraft --version` prints the version and exits.
 //!
 //! `--control <port>` (or `DECKCRAFT_CONTROL_PORT`) starts an authenticated localhost JSON-lines server.
 //! Supply `--control-token` or `--control-token-file`, or use the per-launch token printed to stderr.
@@ -31,6 +31,7 @@ mod nightly_session;
 mod platform_dir;
 mod process_identity;
 mod profile_root;
+mod splash;
 
 use std::sync::{Arc, OnceLock};
 
@@ -55,12 +56,15 @@ use craft::window::policy::{Frame, TitleBarPref, decide_for};
 use deckcraft_ui_egui::{Platform, SlideApp};
 
 const NAMES: LogNames = LogNames::new("deckcraft");
+/// The program itself is `educraft`, which the log filter for the `deckcraft` crates leaves out.
+const LOG_TARGET: &str = "deckcraft";
 const PREFIX: Prefix = Prefix::new("DECKCRAFT");
 const ICON_128: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png");
 
 struct App {
     app: SlideApp,
     panels: FilePanels,
+    splash: splash::Splash,
     _control: Option<Listening>,
 }
 
@@ -82,6 +86,7 @@ impl eframe::App for App {
         #[cfg(not(target_arch = "wasm32"))]
         embed::before_ui(ui.ctx(), frame);
         self.app.ui(ui);
+        self.splash.show(ui.ctx());
         self.panels.pump(Some(frame));
     }
     fn on_exit(&mut self) {
@@ -94,7 +99,7 @@ fn desktop_platform(install: InstallSpec, settings: Location, wake: Wake, at_exi
     let host = Host::builder(AppInfo {
         id: "deckcraft",
         name: deckcraft_ui_egui::os_window::name_for(deckcraft_ui_egui::os_window::identity()),
-        version: env!("CARGO_PKG_VERSION"),
+        version: deckcraft_ui_egui::flavor::version(),
     })
     .icon_png(ICON_128)
     // An agent's request in the open window reaches only the agent folders, also through the window's own reads and writes.
@@ -134,7 +139,7 @@ fn agents_link(ctx: &egui::Context, dir: std::path::PathBuf, control: bool, laun
     let save: SaveFn = Box::new(move |settings| {
         write_agent_settings(&save_dir, settings).map_err(|e| format!("couldn't save the agent settings in {}: {e}", save_dir.display()))
     });
-    let version = format!("DeckCraft {}", deckcraft_ui_egui::flavor::version());
+    let version = format!("EduCraft {}", deckcraft_ui_egui::flavor::version());
     let agents = Agents::new(Some(dir.clone()), version, switch, agent_settings::read_settings(&dir), save);
     if control { agents.launched_with_control(launched.map(|l| l.addr.port())) } else { agents }
 }
@@ -145,7 +150,7 @@ fn decode_png(bytes: &[u8]) -> Option<ClipboardImage> {
 }
 
 const USAGE: &str = "\
-Usage: deckcraft [--control PORT] [--control-token TOKEN | --control-token-file PATH] [--sample] [--show] [FILE...]
+Usage: educraft [--control PORT] [--control-token TOKEN | --control-token-file PATH] [--sample] [--show] [FILE...]
 
   --control PORT           JSON control server on 127.0.0.1:PORT
   --control-token TOKEN    authenticate with a 64-character hexadecimal token
@@ -283,13 +288,13 @@ fn refusal_dialog(flavor: build_flavor::BuildFlavor, desktop_session: bool, maco
 }
 
 fn report_launch_profile_error(error: &str) {
-    eprintln!("DeckCraft launch profile: {error}");
+    eprintln!("EduCraft launch profile: {error}");
     let desktop_session = cfg!(windows)
         || cfg!(target_os = "macos")
         || (cfg!(target_os = "linux") && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty())));
     if refusal_dialog(build_flavor::COMPILED, desktop_session, cfg!(target_os = "macos")) {
         if let Err(error) = initialize_nightly_process_identity() {
-            eprintln!("DeckCraft launch profile: {error}");
+            eprintln!("EduCraft launch profile: {error}");
             return;
         }
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -327,13 +332,13 @@ fn main() -> eframe::Result {
     let exit_notice = notice_shown.clone();
     // The engine's first Session chains its panic hook to the platform crash hook.
     let logger = logs::install(NAMES);
-    logs::crash::install("DeckCraft", env!("CARGO_PKG_VERSION"), None);
+    logs::crash::install("EduCraft", deckcraft_ui_egui::flavor::version(), None);
     // Nightly is managed by ArtCraft Launcher: no stable self-update helper runs in it.
     if !nightly
         && let Some(done) = craft_update::self_update::finish(&deckcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         if let Err(e) = done {
-            eprintln!("DeckCraft update helper failed: {e}");
+            eprintln!("EduCraft update helper failed: {e}");
             std::process::exit(1);
         }
         return Ok(());
@@ -348,19 +353,19 @@ fn main() -> eframe::Result {
             return Ok(());
         }
         Startup::Version => {
-            println!("deckcraft {}", env!("CARGO_PKG_VERSION"));
+            println!("educraft {}", deckcraft_ui_egui::flavor::version());
             return Ok(());
         }
         Startup::Run { control, files, sample, show } => (control, files, sample, show),
     };
-    log::info!("DeckCraft {} ({} {})", deckcraft_ui_egui::flavor::version(), std::env::consts::OS, std::env::consts::ARCH);
+    log::info!(target: LOG_TARGET, "EduCraft {} ({} {})", deckcraft_ui_egui::flavor::version(), std::env::consts::OS, std::env::consts::ARCH);
 
     // The log file lives under the settings directory; opened after the arguments, so `--help` and
     // `--version` leave no file behind. Records logged until now are written to it first.
     let log_dir = app_dirs::config_dir().map(|dir| dir.join(LOG_DIR));
     if let Some(logger) = logger {
         match log_dir.as_deref().map(|dir| logger.attach_dir(dir)) {
-            Some(Ok(path)) => log::info!("log file {}", path.display()),
+            Some(Ok(path)) => log::info!(target: LOG_TARGET, "log file {}", path.display()),
             Some(Err(e)) => log::warn!("no log file: {e}"),
             None => {
                 logger.stderr_only();
@@ -368,7 +373,7 @@ fn main() -> eframe::Result {
             }
         }
     }
-    logs::crash::install("DeckCraft", env!("CARGO_PKG_VERSION"), log_dir);
+    logs::crash::install("EduCraft", deckcraft_ui_egui::flavor::version(), log_dir);
     #[cfg(all(unix, not(target_os = "macos")))]
     let backend = match display::choose_from_env() {
         display::Choice::X11 => Backend::X11,
@@ -376,7 +381,7 @@ fn main() -> eframe::Result {
         display::Choice::None => {
             // winit's own error says little to someone who started DeckCraft from a console.
             log::error!("no display: DISPLAY and WAYLAND_DISPLAY are not set");
-            eprintln!("DeckCraft needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
+            eprintln!("EduCraft needs a graphical session: neither DISPLAY nor WAYLAND_DISPLAY is set.");
             Backend::from_env()
         }
     };
@@ -462,11 +467,11 @@ fn main() -> eframe::Result {
                     eprintln!("error: {error}\nFor more information, try '--help'.");
                     std::process::exit(USAGE_EXIT_CODE);
                 });
-                eprintln!("deckcraft: {}", control.token_notice(&token));
+                eprintln!("educraft: {}", control.token_notice(&token));
                 let limits = ServerLimits::default().max_request(256 << 20).max_response(256 << 20);
                 match listen_with(port, token, WindowHost::of(ctx), limits) {
                     Ok((rx, server)) => {
-                        log::info!("control server listening on {}", server.addr);
+                        log::info!(target: LOG_TARGET, "control server listening on {}", server.addr);
                         platform.control = Some(ControlChannel::new(rx));
                         listening = Some(server);
                     }
@@ -480,7 +485,10 @@ fn main() -> eframe::Result {
             }
             if !nightly {
                 // Nightly is managed by ArtCraft Launcher: no self-update prompt or stable feed.
-                app.enable_update_checks();
+                // EduCraft publishes no releases yet, so nothing is asked for at start; Help still
+                // looks in its own repository (`UPDATE_APP`).
+                // The community links lead to ArtCraft's Discord, which does not support EduCraft.
+                app.hide_about_community_link();
             }
             // Finder can't make an app the default for a file type while it runs from a disk image
             // or a quarantine location (#1305). A standing notice, not a status message: opening
@@ -518,7 +526,9 @@ fn main() -> eframe::Result {
             if show {
                 app.start_show(0, false);
             }
-            Ok(Box::new(App { app, panels, _control: listening }))
+            // A slide show and a scripted run start without it.
+            let splash = splash::Splash::new(app.show.is_none() && control.port.is_none());
+            Ok(Box::new(App { app, panels, splash, _control: listening }))
         }),
     );
     // The exit hook normally finished it already; this covers a start that never created a window.
@@ -565,7 +575,7 @@ mod tests {
         let counted = runs.clone();
         let install = InstallSpec::new(ShellInfo::default(), Arc::new(craft::window::system::SystemWindows));
         let (platform, panels) = desktop_platform(install, Location::Memory, Wake::none(), Some(Box::new(move || counted.set(counted.get() + 1))));
-        let mut app = App { app: SlideApp::new(&ctx, platform).unwrap(), panels, _control: None };
+        let mut app = App { app: SlideApp::new(&ctx, platform).unwrap(), panels, splash: splash::Splash::new(false), _control: None };
         assert_eq!(runs.get(), 0);
         app.app.leave();
         assert_eq!(runs.get(), 1);

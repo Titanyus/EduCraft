@@ -4,17 +4,17 @@
 
 /// The display name: the same string the Launcher and the macOS bundle use.
 pub const fn app_name() -> &'static str {
-    if is_nightly() { "DeckCraft Nightly" } else { "DeckCraft" }
+    if is_nightly() { "DeckCraft Nightly" } else { "EduCraft" }
 }
 
 pub const fn is_nightly() -> bool {
     cfg!(deckcraft_nightly_v1)
 }
 
-/// The version the binary was built as: the workspace version for stable, the prepared Nightly
+/// The version the binary was built as: EduCraft's own version for stable, the prepared Nightly
 /// feed identity for Nightly (never the bare Cargo version).
 pub const fn version() -> &'static str {
-    env!("DECKCRAFT_BUILT_VERSION")
+    if is_nightly() { env!("DECKCRAFT_BUILT_VERSION") } else { crate::app_version::EDUCRAFT_VERSION }
 }
 
 #[cfg(test)]
@@ -22,8 +22,9 @@ mod tests {
     #[test]
     fn nightly_and_stable_names_match_the_build_channel() {
         assert_eq!(super::is_nightly(), cfg!(deckcraft_nightly_v1));
-        assert_eq!(super::app_name(), if cfg!(deckcraft_nightly_v1) { "DeckCraft Nightly" } else { "DeckCraft" });
-        assert!(super::version().starts_with(env!("CARGO_PKG_VERSION").split('-').next().unwrap_or_default()));
+        assert_eq!(super::app_name(), if cfg!(deckcraft_nightly_v1) { "DeckCraft Nightly" } else { "EduCraft" });
+        let base = if cfg!(deckcraft_nightly_v1) { env!("CARGO_PKG_VERSION") } else { crate::app_version::EDUCRAFT_VERSION };
+        assert!(super::version().starts_with(base.split('-').next().unwrap_or_default()));
     }
 
     #[test]
