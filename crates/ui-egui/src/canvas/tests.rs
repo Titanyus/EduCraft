@@ -524,7 +524,19 @@ fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {
     }
 }
 
-/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+/// Open the frame colours of the sign tools and pick one by its hex number.
+fn pick_frame_color(h: &mut Harness<'static, SlideApp>, hex: &str) {
+    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::TextInput, "More Colors…").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(Event::Text(hex.into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+}
+
 #[test]
 fn the_sign_tools_colour_the_whole_background_and_the_frame() {
     let mut s = Session::with_new();
@@ -538,8 +550,7 @@ fn the_sign_tools_colour_the_whole_background_and_the_frame() {
     let before = shape(&h);
     h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
     h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
-    h.run_steps(3);
+    pick_frame_color(&mut h, "2E8B57");
     let after = shape(&h);
     assert!(matches!(after.fill, Some(deckcraft_model::Fill::Solid { .. })));
     assert_eq!(after.sign_text, before.sign_text, "the words keep their look");
@@ -559,6 +570,7 @@ fn the_sign_tools_colour_the_whole_background_and_the_frame() {
     assert_eq!(new.width, old.width);
 }
 
+/// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
 #[test]
 fn one_click_beside_a_sign_text_deselects_it() {
     let mut s = Session::with_new();
@@ -1192,8 +1204,7 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     // The background goes to the field in use alone, the line colour to all of them.
     h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
     h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
-    h.run_steps(3);
+    pick_frame_color(&mut h, "2E8B57");
     let painted = table(&h);
     let filled = |r: usize, c: usize| painted.cell(r, c).unwrap().fill.is_some();
     assert!(filled(2, 0) && !filled(1, 3) && !filled(0, 0));

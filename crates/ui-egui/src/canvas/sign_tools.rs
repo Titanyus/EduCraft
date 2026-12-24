@@ -497,11 +497,16 @@ struct Setting {
 impl Setting {
     /// The value typed, stepped or dragged to. While the pointer drags, `live` is set and every value counts.
     fn show(self, ui: &mut Ui, live: &mut bool) -> Option<f64> {
+        self.show_in(ui, 90.0, live)
+    }
+
+    /// [`Self::show`] in a field `width` points wide.
+    fn show_in(self, ui: &mut Ui, width: f32, live: &mut bool) -> Option<f64> {
         let name = Word::plain(crate::i18n::t(self.label));
         let side = SideLabel::new().kind(LabelKind::Glyph(GlyphLabel::icon(IconSpec::svg(self.icon.id())))).tooltip(name).layout(FieldLayout::Inside);
         // Whole numbers only. A fraction the text brought along shows until the value is changed.
         let decimals = if ui.input(|input| input.pointer.primary_down()) || self.value.fract().abs() < 1e-6 { 0 } else { 2 };
-        let shown = ui.allocate_ui(Vec2::new(90.0, 24.0), |ui| {
+        let shown = ui.allocate_ui(Vec2::new(width, 24.0), |ui| {
             Field::new(name).side(side).id_salt(self.label).show(ui, |ui, _| {
                 NumberField::new(name, Bind::given(Some(self.value)))
                     .range(self.range.clone())
@@ -548,7 +553,8 @@ fn row_tools(app: &mut SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Op
     let mut clicked = None;
     let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
     ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
+        // A row number of two digits still leaves room for all buttons.
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.label(format!("{} {}", tl!("Zeile"), row + 1));
         let buttons = [
             (Icon::InsertAbove, tl!("Zeile darüber einfügen"), "table.insertRowAbove", true),
@@ -560,9 +566,18 @@ fn row_tools(app: &mut SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Op
                 clicked = Some((command, row));
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
+        saved_buttons(app, ui, target);
     });
     clicked
+}
+
+/// The presets and the own signs of words, set apart from the buttons before them.
+fn saved_buttons(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    ui.add(egui::Separator::default().spacing(8.0));
+    super::sign_presets::button(app, ui, target.shape);
+    if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
+        app.open_dialog("signExceptions", json!({}));
+    }
 }
 
 /// What the background colour of table `target` goes to: the cells selected in it, else `tile`.
@@ -650,11 +665,7 @@ fn cover_look(
     let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
     let heading = look.arrangement != SignArrangement::Card;
     change["heading"] = json!(heading);
-    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
-    });
+    ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
     let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
         let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
         if let Some(percent) = setting.show(ui, live) {
@@ -675,7 +686,7 @@ fn cover_look(
             change["size"] = json!(size);
         }
         ui.spacing_mut().item_spacing.x = 0.0;
-        layer_buttons(app, ui, target);
+        sign_frame_color(app, ui, target.shape);
         reset_rotation(app, ui, target);
     });
 }
@@ -1006,7 +1017,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     cover_cell = Some(current);
                     field_change = field_tools(ui, cover, current);
                     ui.separator();
-                    sign_text_tools(app, ui, TOOLS_WIDTH, &tile_paint(app, target, vec![current]));
+                    sign_text_tools(app, ui, TOOLS_WIDTH, &tile_paint(app, target, vec![current]), |app, ui| layer_buttons(app, ui, target));
                     cover_look(app, ui, target, &texts, current, &mut cover_change, &mut live);
                     return;
                 }
@@ -1025,11 +1036,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(look.framed).show(ui).clicked() {
                             change["framed"] = json!(!look.framed);
                         }
-                        if look.framed {
-                            sign_frame_color(app, ui, target.shape, false);
-                        }
-                        ui.add(egui::Separator::default().spacing(10.0));
-                        super::sign_presets::button(app, ui, target.shape);
+                        saved_buttons(app, ui, target);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
                             reset_rotation(app, ui, target);
@@ -1038,21 +1045,16 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     SignPaint::Object(target.shape)
                 };
                 ui.separator();
-                sign_text_tools(app, ui, TOOLS_WIDTH, &paint);
+                sign_text_tools(app, ui, TOOLS_WIDTH, &paint, |app, ui| layer_buttons(app, ui, target));
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
-                    // The four buttons of a recipe page just fit.
-                    ui.spacing_mut().item_spacing.x = 0.0;
                     font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
-                    ui.add_space(2.0);
-                    layer_buttons(app, ui, target);
-                    // A table's first row is full of its row buttons.
                     if rows.is_some() {
-                        super::sign_presets::button(app, ui, target.shape);
+                        // The first row of a table is full, and it has no other settings of its lines.
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        sign_frame_color(app, ui, target.shape);
                         reset_rotation(app, ui, target);
-                    } else if IconButton::new(Icon::SignExceptions.id()).label(tl!("Eigene Zuordnungen")).show(ui).clicked() {
-                        app.open_dialog("signExceptions", json!({}));
                     }
                 });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
@@ -1073,12 +1075,16 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 if look.framed {
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if let Some(radius) = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5).show(ui, &mut live) {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        let radius = points(Icon::CornerRadius, "Eckradius", look.corner_radius, 0.0..=200.0, 1.0, 0.5);
+                        if let Some(radius) = radius.show_in(ui, 84.0, &mut live) {
                             change["cornerRadius"] = json!(radius);
                         }
-                        if let Some(width) = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1).show(ui, &mut live) {
+                        let width = points(Icon::LineWeight, "Linienstärke", frame_width, 1.0..=20.0, 1.0, 0.1);
+                        if let Some(width) = width.show_in(ui, 76.0, &mut live) {
                             change["frameWidth"] = json!(width);
                         }
+                        sign_frame_color(app, ui, target.shape);
                     });
                 }
             });

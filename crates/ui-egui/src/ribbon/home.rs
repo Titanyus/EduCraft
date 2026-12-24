@@ -8,12 +8,13 @@ use craft::ui::controls::disclosure::DisclosureGlyph;
 use craft::ui::display::Divider;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::menu::{Menu, MenuItem};
+use craft::ui::popover::Popover;
 use craft::ui::primitives::{IconMark, IconSpec};
 use craft::ui::runtime::commands::{self, CommandRef};
 use craft::ui::runtime::env::{Env, Overrides, Word, with_env};
 use craft::ui::style::DataColor;
 use craft::ui::text::{NumberField, NumberPick, PresetClick};
-use deckcraft_model::ShapeId;
+use deckcraft_model::{ColorRef, Fill, Line, ShapeId, ShapeKind};
 use egui::{Color32, Ui};
 use serde_json::{Value, json};
 
@@ -169,14 +170,17 @@ fn font_family(app: &mut SlideApp, ui: &mut Ui, state: &Value, signs: bool) {
 }
 
 fn font_styles(ui: &mut Ui, signs: bool) {
-    for (command, name, german, icon) in [
+    let styles = [
         ("format.bold", "Bold", "Fett", Icon::Bold),
         ("format.italic", "Italic", "Kursiv", Icon::Italic),
         ("format.underline", "Underline", "Unterstrichen", Icon::Underline),
         ("format.strikethrough", "Strikethrough", "Durchgestrichen", Icon::Strikethrough),
         ("format.superscript", "Superscript", "Hochgestellt", Icon::Superscript),
         ("format.subscript", "Subscript", "Tiefgestellt", Icon::Subscript),
-    ] {
+    ];
+    // The sign tools have room for the first three.
+    let shown = if signs { 3 } else { styles.len() };
+    for (command, name, german, icon) in styles.into_iter().take(shown) {
         let name = if signs { german } else { tl!(name) };
         ToggleButton::command(CommandRef::new(command)).label(Word::plain(name)).icon(icon.id()).icon_only().show(ui);
     }
@@ -280,7 +284,7 @@ fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor, signs: bool) {
             params: json!({}),
             icon: Icon::FontColor,
             last: app.last_font_color.clone(),
-            first: FIRST_COLOR,
+            first: Color32::from_rgb(0xC0, 0, 0),
             none: None,
         },
     };
@@ -288,9 +292,6 @@ fn text_color(app: &mut SlideApp, ui: &mut Ui, target: TextColor, signs: bool) {
         target.apply(app, pick);
     }
 }
-
-/// The colour a font or frame button applies before one was picked.
-const FIRST_COLOR: Color32 = Color32::from_rgb(0xC0, 0, 0);
 
 /// A button that applies the colour its bar shows, with a menu of colours beside it.
 struct ColorSplit {
@@ -369,29 +370,37 @@ fn sign_background(app: &mut SlideApp, ui: &mut Ui, paint: &SignPaint) {
     let _ = app.run(command, params);
 }
 
-/// The colour of the frame of a sign text or of the lines of a recipe table.
-pub(crate) fn sign_frame_color(app: &mut SlideApp, ui: &mut Ui, id: ShapeId, table: bool) {
-    let command = if table { "signtable.lineColor" } else { "shape.line" };
-    let split = ColorSplit {
-        key: "sign-tools.frame",
-        label: tl!("Rahmenfarbe"),
-        command,
-        params: json!({"id": id}),
-        icon: Icon::ShapeOutline,
-        last: app.last_sign_frame.clone(),
-        first: FIRST_COLOR,
-        none: None,
+/// The colour of the frame of a sign text or of the lines of a recipe table: a button whose bar
+/// shows it and that opens the colours.
+pub(crate) fn sign_frame_color(app: &mut SlideApp, ui: &mut Ui, id: ShapeId) {
+    const KEY: &str = "sign-tools.frame";
+    let shape = app.session.active().and_then(|st| st.shape(id));
+    let table = shape.and_then(|shape| if let ShapeKind::Table(table) = &shape.kind { Some(table) } else { None });
+    let line = match table {
+        Some(table) => table.rows.iter().flat_map(|row| &row.cells).flat_map(|cell| cell.borders.iter().flatten()).find_map(line_color),
+        None => shape.and_then(|shape| shape.line.as_ref()).and_then(line_color),
     };
-    let answer = take_color_answer(app, split.key);
-    let ribbon_face = |overrides: &mut Overrides| {
-        overrides.values.set(ControlPlace::Ribbon);
-    };
-    let picked = with_env(ui, ribbon_face, |ui| split.show(app, ui));
-    if let Some(Some(color)) = answer.or(picked) {
-        let params = json!({"id": id, "color": cref_param(&color)});
-        app.last_sign_frame = Some(color);
-        let _ = app.run(command, params);
+    let command = if table.is_some() { "signtable.lineColor" } else { "shape.line" };
+    let color = line.unwrap_or_else(|| ColorRef::scheme(deckcraft_color::SchemeSlot::Tx1));
+    let color = crate::theme::to_color32(color.resolve(&app.slide_color_scheme(), None));
+    // Thick enough to cover the bar the icon has of its own.
+    let opener = IconButton::new(IconSpec::from(Icon::ShapeOutline.id()).with_mark(IconMark::weighted_bar(DataColor::new(color), 3.5)))
+        .label(Word::plain(tl!("Rahmenfarbe")))
+        .popup(PopupKind::Menu)
+        .show(ui);
+    let mut popup = Popover::new(Word::plain(tl!("Rahmenfarbe")), Bind::kept().reset(false))
+        .id_salt(KEY)
+        .overlay(|overlay| overlay.opened_by(&opener.response, Trigger::Click))
+        .show(ui, |ui, cx| color_menu(app, ui, cx, KEY, None));
+    let picked = popup.settle(|_, pick| pick.take()).flatten();
+    if let Some(Some(color)) = picked.or(take_color_answer(app, KEY)) {
+        let _ = app.run(command, json!({"id": id, "color": cref_param(&color)}));
     }
+}
+
+/// The colour of a line that is drawn in one.
+fn line_color(line: &Line) -> Option<ColorRef> {
+    if let Some(Fill::Solid { color }) = &line.fill { Some(color.clone()) } else { None }
 }
 
 fn alignment(ui: &mut Ui, signs: bool) {
@@ -592,24 +601,25 @@ fn take_text_colors(app: &mut SlideApp) {
     }
 }
 
-/// The text functions as they stand in the sign tools, `width` points wide.
-pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32, paint: &SignPaint) {
+/// The text functions as they stand in the sign tools, `width` points wide, with `beside_colors`
+/// in the row of the colours.
+pub(crate) fn sign_text_tools(app: &mut SlideApp, ui: &mut Ui, width: f32, paint: &SignPaint, mut beside_colors: impl FnMut(&mut SlideApp, &mut Ui)) {
     take_text_colors(app);
     let state = fmt_state(app);
     ui.allocate_ui(egui::vec2(width, ui.spacing().interact_size.y), |ui| font_family(app, ui, &state, true));
-    Row::new().gap(Gap::None).show(ui, |ui, _| {
-        font_styles(ui, true);
-        IconButton::command(Icon::ClearFormatting.id(), "format.clear").label(Word::plain("Formatierung löschen")).show(ui);
-    });
     // The colour buttons take the ribbon's flat face, so they match the toggles beside them.
     let ribbon_face = |overrides: &mut Overrides| {
         overrides.values.set(ControlPlace::Ribbon);
     };
     with_env(ui, ribbon_face, |ui| {
         Row::new().gap(Gap::None).show(ui, |ui, _| {
+            font_styles(ui, true);
             alignment(ui, true);
+        });
+        Row::new().gap(Gap::None).show(ui, |ui, _| {
             sign_background(app, ui, paint);
             text_color(app, ui, TextColor::Font, true);
+            beside_colors(app, ui);
         });
     });
 }
