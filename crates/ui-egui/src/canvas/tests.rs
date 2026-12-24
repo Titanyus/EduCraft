@@ -493,6 +493,17 @@ fn the_sign_tools_colour_the_whole_background_and_the_frame() {
     let after = shape(&h);
     assert!(matches!(after.fill, Some(deckcraft_model::Fill::Solid { .. })));
     assert_eq!(after.sign_text, before.sign_text, "the words keep their look");
+    let place = |h: &Harness<'static, SlideApp>| {
+        let shapes = h.state().session.active().unwrap().shapes();
+        shapes.iter().position(|shape| shape.id == after.id).unwrap()
+    };
+    let front = place(&h);
+    h.get_by_role_and_label(Role::Button, "Eine Ebene nach hinten").click();
+    h.run_steps(3);
+    assert_eq!(place(&h) + 1, front);
+    h.get_by_role_and_label(Role::Button, "Eine Ebene nach vorn").click();
+    h.run_steps(3);
+    assert_eq!(place(&h), front);
     let (old, new) = (before.line.unwrap(), after.line.unwrap());
     assert_ne!(new.fill, old.fill);
     assert_eq!(new.width, old.width);

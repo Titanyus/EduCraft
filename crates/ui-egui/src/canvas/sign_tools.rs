@@ -539,7 +539,11 @@ fn cover_look(
     let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
     let heading = look.arrangement != SignArrangement::Card;
     change["heading"] = json!(heading);
-    ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
+    let line = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.label(if heading { tl!("Überschrift") } else { tl!("Alle Felder") });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| sign_frame_color(app, ui, target.shape, true));
+    });
     let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
         let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
         if let Some(percent) = setting.show(ui, live) {
@@ -559,9 +563,28 @@ fn cover_look(
         if let Some(size) = setting.show(ui, live) {
             change["size"] = json!(size);
         }
-        sign_frame_color(app, ui, target.shape, true);
+        ui.spacing_mut().item_spacing.x = 0.0;
+        layer_buttons(app, ui, target);
         reset_rotation(app, ui, target);
     });
+}
+
+/// The buttons that move the object one layer up or down among the objects of the slide.
+fn layer_buttons(app: &mut SlideApp, ui: &mut Ui, target: Target) {
+    let place = app.session.active().and_then(|st| {
+        let place = st.shapes().iter().position(|shape| shape.id == target.shape)?;
+        Some((place, st.shapes().len()))
+    });
+    // Inside a group its place is not known here, and the command takes care of the ends.
+    let (raise, lower) = place.map_or((true, true), |(place, count)| (place + 1 < count, place > 0));
+    for (icon, name, command, enabled) in [
+        (Icon::BringForward, tl!("Eine Ebene nach vorn"), "arrange.bringForward", raise),
+        (Icon::SendBackward, tl!("Eine Ebene nach hinten"), "arrange.sendBackward", lower),
+    ] {
+        if IconButton::new(icon.id()).label(name).enabled(enabled).show(ui).clicked() {
+            let _ = app.run(command, json!({"ids": [target.shape]}));
+        }
+    }
 }
 
 /// The button that turns the object back upright.
@@ -907,6 +930,8 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
                 ui.horizontal(|ui| {
                     font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    layer_buttons(app, ui, target);
                     // A table's first row is full of its row buttons.
                     if rows.is_some() {
                         super::sign_presets::button(app, ui, target.shape);
