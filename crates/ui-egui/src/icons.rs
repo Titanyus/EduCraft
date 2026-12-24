@@ -169,6 +169,8 @@ icons! {
     SignFrame => "sign-frame",
     /// Three sliders: saved values of sign text.
     SignPreset => "sign-preset",
+    /// Words in a list, each with its sign picture.
+    SignExceptions => "sign-exceptions",
     CornerRadius => "corner-radius",
     LineWeight => "line-weight",
     InkToMath => "ink-to-math",

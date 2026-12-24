@@ -12,6 +12,21 @@ pub(super) fn lemmas(words: impl Iterator<Item = String>) -> Analyses {
     words.into_iter().map(|word| (word.clone(), candidates(&word, |form| listed(FORMS, form)))).collect()
 }
 
+/// The base form of `word` when only one is likely; `None` for a base form and in case of doubt.
+pub(super) fn known_lemma(word: &str) -> Option<String> {
+    static KNOWN: std::sync::OnceLock<BTreeSet<&str>> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(|| FORMS.lines().flat_map(|line| line.split_whitespace().skip(1)).collect());
+    if known.contains(word) {
+        return None;
+    }
+    let mut forms = lemmas(std::iter::once(word.to_owned())).remove(word)?;
+    forms.retain(|form| known.contains(form.as_str()));
+    // `schöne` belongs to `schön`, not to `schon`.
+    let guesses: Vec<String> = forms.iter().filter(|form| **form != without_umlauts(form)).map(|form| without_umlauts(form)).collect();
+    forms.retain(|form| !guesses.contains(form));
+    if forms.len() == 1 { forms.pop_first() } else { None }
+}
+
 /// What the list says about `word`; without an entry, the rules and the listed forms it extends.
 fn candidates<'a>(word: &str, listed: impl Fn(&str) -> Option<&'a str>) -> BTreeSet<String> {
     if let Some(lemmas) = listed(word) {
