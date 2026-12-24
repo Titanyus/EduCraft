@@ -37,9 +37,9 @@ Am ausgewählten Objekt erscheint ein Werkzeugfenster. Schreibe direkt auf der F
 
 Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abstand zwischen Bild und Text stehen darunter. Klicke für eine genaue Eingabe auf den Zahlenwert. 100 % Zeilenabstand entspricht 5 pt zusätzlichem Platz zwischen zwei vollständigen Wort-Bild-Zeilen. Der Abstand zwischen Bild und Text beträgt anfangs 25 % der jeweiligen Schriftgröße. Bei 16 pt sind das 4 pt, bei 32 pt sind es 8 pt. Die unabhängige Bildskalierung ändert diesen Abstand nicht. Beim Einstellen bleibt das Werkzeugfenster an seinem Platz.
 
-Alle Zahlenfelder des Werkzeugfensters nehmen ganze Zahlen an, auch beim Ziehen. Einen krummen Wert aus einem umgewandelten Textfeld zeigen sie, bis du ihn änderst. Zwei Knöpfe stehen beim Gebärdentext in der ersten Zeile, bei Rezeptseiten der erste in der ersten Zeile und der zweite neben der Schriftgröße (Deckblätter haben nur den zweiten):
+Alle Zahlenfelder des Werkzeugfensters nehmen ganze Zahlen an, auch beim Ziehen. Einen krummen Wert aus einem umgewandelten Textfeld zeigen sie, bis du ihn änderst. Gebärdentext, Rezeptseite und Rezept-Deckblatt haben dieselben Knöpfe an denselben Stellen, Vorbild ist der Gebärdentext. Was es nur bei einem Objekt gibt, etwa Zeilen oder Felder hinzufügen, steht rechts neben der Schriftgröße. In der ersten Zeile stehen bei allen dreien:
 
-- **Presets für Gebärdentext** speichert die Werte des Objekts unter einem Namen und wendet sie mit einem Klick auf andere Gebärdentexte an, auch in anderen Präsentationen. Dazu gehören Schriftart, Schriftgröße, Farben, Fett und die übrigen Auszeichnungen, Ausrichtung, Bildgröße, alle Abstände, der Rahmen mit seiner Farbe und der Hintergrund. Text, Breite, Position und Drehung bleiben, wie sie sind. Unterscheidet sich eine Auszeichnung oder Farbe zwischen den Wörtern, speichert das Preset sie nicht mit. Rezeptseiten übernehmen alles außer Rahmen und Hintergrund, Deckblätter haben keine Presets. Die Presets liegen in den Einstellungen auf diesem Computer.
+- **Presets für Gebärdentext** speichert die Werte des Objekts unter einem Namen und wendet sie mit einem Klick auf andere Gebärdenobjekte an, auch in anderen Präsentationen. Alle drei Objekte teilen sich dieselben Presets. Dazu gehören Schriftart, Schriftgröße, Farben, Fett und die übrigen Auszeichnungen, Ausrichtung, Bildgröße, alle Abstände, der Rahmen mit seiner Farbe und der Hintergrund. Text, Breite, Position und Drehung bleiben, wie sie sind. Unterscheidet sich eine Auszeichnung oder Farbe zwischen den Wörtern, speichert das Preset sie nicht mit. Rezeptseiten und Deckblätter übernehmen die Rahmenfarbe für ihre Linien, aber nicht den übrigen Rahmen und den Hintergrund. Auf einem Deckblatt bleiben dabei Bildgröße und Ausrichtung der Felder sowie Größe und Fettdruck der Überschrift, wie sie sind. Diese Werte überträgt nur ein Preset, das auf einem Deckblatt gespeichert wurde. Die Presets liegen in den Einstellungen auf diesem Computer.
 - **Drehwinkel auf 0° zurücksetzen** stellt ein gedrehtes Objekt wieder gerade.
 
 Für Automatisierung liest `signtext.look` die Werte aus, `signtext.applyLook` überträgt sie. `app.signPreset` verwaltet die gespeicherten Presets der Desktop-App.
@@ -65,8 +65,8 @@ Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `sig
 - Links nimmt jedes Feld ein eigenes Bild auf. Klicke auf **Bild einfügen**. Bei ausgewählter Tabelle ändert ein Klick das Bild, das × entfernt es. Das Bild wird vollständig und unverzerrt gezeigt.
 - Rechts schreibst du mit einem Doppelklick in das Feld. Nach kurzer Tipp-Pause erscheinen die Gebärden über den Wörtern. Mit Tab geht es in die nächste Zeile, in der letzten Zeile kommt eine neue dazu.
 - Ein Klick auf ein Wort der ausgewählten Tabelle öffnet die Gebärdenauswahl wie beim Gebärdentext.
-- Das Werkzeugfenster fügt über und unter der genannten Zeile eine neue ein oder löscht sie. Bildgröße, Abstände und Schriftgröße gelten für die ganze Tabelle.
-- **Hintergrundfarbe** färbt die genannte Zeile mit Bild und Satz. Sind Felder markiert, färbt sie nur diese. **Rahmenfarbe** färbt alle Linien der Tabelle.
+- Ein Rahmen auf der Folie zeigt die Zeile, für die das Werkzeugfenster gilt: die zuletzt angeklickte. Darüber und darunter fügt es eine neue ein, das Minus löscht sie. Der Stift setzt den Cursor in ihren Text. Bildgröße, Abstände und Schriftgröße gelten für die ganze Tabelle.
+- **Hintergrundfarbe** färbt die umrandete Zeile mit Bild und Satz. Sind Felder markiert, färbt sie nur diese. **Rahmenfarbe** färbt alle Linien der Tabelle.
 - Linien und Spaltenbreiten änderst du wie bei jeder Tabelle. Felder lassen sich hier nicht verbinden oder teilen.
 
 In der Gebärdenauswahl setzt **+ Weitere Gebärde daneben** die nächste gewählte Gebärde neben die vorhandene, etwa Nuss und Creme über „Nusscreme“. Das gilt auch im Gebärdentext. Ein Wort kann bis zu acht Gebärden haben.
@@ -84,8 +84,8 @@ Die CLI verwendet `signtable.create`, `signtable.picture` und `signtable.lineCol
 - Mengen wie „170g“ bleiben Text. Passen mehrere Wörter eines Feldes zu Gebärden, zeigt es die des längsten Wortes. Wählst du für ein anderes Wort eine Gebärde aus, tritt sie an ihre Stelle.
 - Das Bild kommt aus dem **Bilder-Ordner**, den du in den Einstellungen unter **Verzeichnisse** festlegst. Die Dateien heißen nach dem Gegenstand, etwa `Schneebesen.jpg`. Ändert sich das Wort, ändert sich auch das Bild. Ein selbst gewähltes Bild bleibt.
 - Ein Klick auf das Bild sucht im Bilder-Ordner oder fügt ein eigenes Bild ein. Ohne Bilder-Ordner öffnet sich gleich die Dateiauswahl.
-- Das Werkzeugfenster fügt Felder hinzu, entfernt und verschiebt sie. Bildgröße, Abstand und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
-- **Hintergrundfarbe** färbt das genannte Feld oder die Überschrift. Sind mehrere Felder markiert, färbt sie alle. **Rahmenfarbe** färbt alle Linien.
+- Ein Rahmen auf der Folie zeigt das Feld oder die Überschrift, für die das Werkzeugfenster gilt. Es fügt Felder hinzu, verschiebt und entfernt sie. Der Stift setzt den Cursor in den Text. Bildgröße, Abstände und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
+- **Hintergrundfarbe** färbt das umrandete Feld oder die Überschrift. Sind mehrere Felder markiert, färbt sie alle. **Rahmenfarbe** färbt alle Linien.
 
 In PowerPoint wird daraus wie bei der Rezeptseite eine gewöhnliche Tabelle mit einer Gruppe darüber.
 

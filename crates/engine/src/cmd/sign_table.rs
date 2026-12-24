@@ -119,15 +119,20 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
 fn line_color(s: &mut Session, p: &Value) -> Result<Value> {
     let color = super::color_param(p, "color").ok_or_else(|| bad(LINE_COLOR, "Gib eine gültige Farbe an."))?;
     super::table::with_table(s, p, LINE_COLOR, move |t| {
-        for line in t.rows.iter_mut().flat_map(|row| &mut row.cells).flat_map(|cell| &mut cell.borders) {
-            match line {
-                Some(line) if line.fill.as_ref().is_some_and(deckcraft_model::Fill::is_none) => {}
-                Some(line) => line.fill = Some(deckcraft_model::Fill::solid(color.clone())),
-                None => *line = Some(Line::solid(color.clone(), GRID_WIDTH)),
-            }
-        }
+        color_lines(t, &color);
         Ok(())
     })
+}
+
+/// Draw all lines of `t` in `color`; those left out stay out.
+pub(super) fn color_lines(t: &mut Table, color: &deckcraft_model::ColorRef) {
+    for line in t.rows.iter_mut().flat_map(|row| &mut row.cells).flat_map(|cell| &mut cell.borders) {
+        match line {
+            Some(line) if line.fill.as_ref().is_some_and(deckcraft_model::Fill::is_none) => {}
+            Some(line) => line.fill = Some(deckcraft_model::Fill::solid(color.clone())),
+            None => *line = Some(Line::solid(color.clone(), GRID_WIDTH)),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -59,7 +59,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rezept-Deckblatt anpassen",
             [],
             None,
-            "{id?, heading?: bool (true: only the heading, default only the fields), pictureScale?: 0.25-4, pictureGap?: 0-4, size?: font size in pt}",
+            "{id?, heading?: bool (true: only the heading, default only the fields), pictureScale?: 0.25-4, pictureGap?: 0-4, wordSpacing?: 0-4, lineSpacing?: 0-4, size?: font size in pt}",
             has_selection,
             set
         ),
@@ -252,7 +252,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
     };
     let mut look = json!({});
-    for key in ["pictureScale", "pictureGap"] {
+    for key in ["pictureScale", "pictureGap", "wordSpacing", "lineSpacing"] {
         if let Some(value) = p.get(key) {
             look[key] = value.clone();
         }
