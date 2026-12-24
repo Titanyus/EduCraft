@@ -121,6 +121,7 @@ Lehrkräfte können Arbeitsblätter per natürlichsprachlichem Auftrag erstellen
 ## Stand der Bedienung: Gebärdentext auf der Folie
 
 - Doppelklick auf den Text bearbeitet ihn direkt auf der Folie. Nach einer kurzen Tipppause ergänzt die App die Bilder (`signtext.refresh`, kein eigener Rückgängig-Schritt).
+- Neue Bilder in den Ordnern füllen die Lücken von selbst, auf allen Folien und auch im Rezept: sobald das Fenster wieder den Fokus bekommt, eine Präsentation geöffnet oder ein Ordner gewählt wird (`signtext.fillMissing`, kein eigener Rückgängig-Schritt). Vorhandene Bilder, ausgeblendete Wörter und von Hand entfernte Bilder bleiben, wie sie sind.
 - Klick auf ein Wort öffnet die Gebärden zur Auswahl. Das Auge blendet die Gebärde des Worts aus und wieder ein. Das Suchfeld durchsucht den ganzen Ordner beim Tippen und zeigt die drei besten Treffer.
 - Ein rotes X steht an der Stelle des Bildes, wenn keine Gebärde gefunden wurde, ein Fragezeichen, wenn mehrere passen. Beide sind nur beim Bearbeiten sichtbar und kommen nie in Export, Druck oder Präsentation.
 - „In normalen Text umwandeln“ steht als Symbol in der Werkzeugpalette und im Kontextmenü.

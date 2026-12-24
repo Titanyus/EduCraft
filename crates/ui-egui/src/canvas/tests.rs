@@ -1103,3 +1103,28 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(table(&h).n_rows(), 2);
 }
+
+#[test]
+fn a_picture_copied_into_the_folder_replaces_the_cross_on_return_to_the_window() {
+    let path = std::env::temp_dir().join(format!("educraft-new-signs-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let mut s = Session::with_new();
+    let id = s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap()["id"].clone();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.run_steps(3);
+    let signs = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        st.shapes().iter().find(|sh| json!(sh.id) == id).unwrap().sign_text.as_ref().unwrap().annotations.len()
+    };
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [80, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Brot.png"), png).unwrap();
+    h.run_steps(3);
+    assert_eq!(signs(&h), 0);
+    h.event(Event::WindowFocused(false));
+    h.run_steps(2);
+    h.event(Event::WindowFocused(true));
+    h.run_steps(3);
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(signs(&h), 1);
+}

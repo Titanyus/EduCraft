@@ -703,7 +703,7 @@ fn change_cells(
     })
 }
 
-fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
+pub(super) fn alphabet(p: &Value, command: &str) -> Result<Alphabet> {
     p.get("alphabet")
         .map_or(Ok(Alphabet::default()), |v| serde_json::from_value(v.clone()).map_err(|_| bad(command, "alphabet must be pms or fingeralphabet")))
 }
