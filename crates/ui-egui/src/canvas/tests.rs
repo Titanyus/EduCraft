@@ -1103,3 +1103,32 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(table(&h).n_rows(), 2);
 }
+
+#[test]
+fn empty_fields_and_their_hints_turn_with_the_recipe_table() {
+    let turn = 30.0_f32;
+    // How many frames, and how many of their labels, stand at the angle of the table.
+    let turned = |h: &Harness<'static, SlideApp>| {
+        let at_angle = |angle: f32| (angle - turn.to_radians()).abs() < 0.01;
+        let shapes = &h.output().shapes;
+        let frames = shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(rect) if at_angle(rect.angle))).count();
+        let labels = shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(text) if at_angle(text.angle))).count();
+        (frames, labels)
+    };
+    // The cover also names its empty heading and the word of every field.
+    for (kind, expected) in [("Rezeptseite", (3, 3)), ("Rezept-Deckblatt", (4, 9))] {
+        let mut h = crate::test_harness::harness(Session::with_new(), Services::default());
+        h.state_mut().ui.tab = "Gebärden".into();
+        h.run_steps(4);
+        h.get_by_role_and_label(Role::Button, kind).click();
+        h.run_steps(4);
+        // Out of the heading, whose hint is hidden while the caret stands in it.
+        let id = h.state().session.active().unwrap().selection.shapes[0];
+        h.state_mut().run("edit.select", json!({"ids": [id]})).unwrap();
+        h.run_steps(2);
+        assert_eq!(turned(&h), (0, 0), "{kind}");
+        h.state_mut().run("shape.rotate", json!({"by": turn})).unwrap();
+        h.run_steps(4);
+        assert_eq!(turned(&h), expected, "{kind}");
+    }
+}
