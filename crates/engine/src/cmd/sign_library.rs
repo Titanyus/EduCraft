@@ -465,7 +465,7 @@ impl PictureFinder {
 
 /// Add pictures to the words of `sign` that have none. Of several signs the first is taken and
 /// the word marked ambiguous; copies of one picture in several folders are one sign.
-pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, alphabet: Alphabet, allow_empty: bool) -> Result<Vec<Value>> {
+pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, alphabet: Alphabet) -> Result<Vec<Value>> {
     let library = Library::open(Path::new(root), alphabet)?;
     let dictionary = library.numbered();
     let mut cached = HashMap::<Vec<usize>, Option<(SignPicture, bool)>>::new();
@@ -498,8 +498,5 @@ pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, al
         });
     }
     sign.annotations.sort_by_key(|a| a.start);
-    if sign.annotations.is_empty() && !allow_empty {
-        return Err(bad(COMMAND, "Für diesen Text wurden keine Gebärdenbilder gefunden."));
-    }
     Ok(unresolved)
 }

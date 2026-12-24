@@ -599,7 +599,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         if !sign.annotations.is_empty() || p.get("dictionary").is_some() || p.get("annotations").is_some() {
             return Err(bad(CONVERT, "supply either a library folder or explicit image mappings"));
         }
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, false))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet))?;
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
@@ -641,7 +641,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let mut unresolved = options(&st.doc, p, &mut sign, SET)?;
     let frame_width = frame_width(p, &sign, SET)?;
     if let Some(path) = super::str_param(p, "library") {
-        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet, true))?;
+        unresolved = s.edit(|doc, _| super::sign_library::attach(doc, &mut sign, path, alphabet))?;
     }
     if let Some(cell) = at.cell {
         put_in_cell(&mut shape, cell, sign)?;
@@ -667,7 +667,7 @@ fn set_table(s: &mut Session, id: ShapeId, p: &Value) -> Result<Value> {
     let unresolved = change_cells(s, id, SET, |doc, sign| {
         options(doc, p, sign, SET)?;
         match super::str_param(p, "library") {
-            Some(path) => super::sign_library::attach(doc, sign, path, alphabet(p, SET)?, true),
+            Some(path) => super::sign_library::attach(doc, sign, path, alphabet(p, SET)?),
             None => Ok(Vec::new()),
         }
     })?;
@@ -713,14 +713,14 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
     let path = super::str_param(p, "library").ok_or_else(|| bad(REFRESH, "Wähle einen Gebärdenordner aus."))?;
     let alphabet = alphabet(p, REFRESH)?;
     if s.doc()?.shape(id).is_some_and(|sh| matches!(sh.kind, ShapeKind::Table(_))) {
-        let unresolved = change_cells(s, id, REFRESH, |doc, sign| super::sign_library::attach(doc, sign, path, alphabet, true))?;
+        let unresolved = change_cells(s, id, REFRESH, |doc, sign| super::sign_library::attach(doc, sign, path, alphabet))?;
         return Ok(json!({"id": id, "unresolved": unresolved}));
     }
     let at = SignAt { shape: id, cell: None };
     let (_, mut sign) = load(s, at, REFRESH)?;
     let before = sign.annotations.len();
     let unresolved = s.edit(|doc, sel| {
-        let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+        let unresolved = super::sign_library::attach(doc, &mut sign, path, alphabet)?;
         if sign.annotations.len() != before {
             store(doc, sel, at, sign)?;
         }
@@ -746,7 +746,7 @@ fn hide_sign(s: &mut Session, p: &Value) -> Result<Value> {
     sign.annotations.retain(|a| a.hidden || !a.pictures.is_empty());
     s.edit(|doc, sel| {
         if let Some(path) = library {
-            super::sign_library::attach(doc, &mut sign, path, alphabet, true)?;
+            super::sign_library::attach(doc, &mut sign, path, alphabet)?;
         }
         if !hidden {
             show_only(&mut sign, &range);
