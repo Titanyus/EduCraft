@@ -279,6 +279,39 @@ fn typing_updates_images_without_moving_the_sign_tools() {
     assert_eq!(h.get_by_label("Gebärdentext bearbeiten").rect(), anchor);
 }
 
+/// The tools stayed where they were when the object was made wider, and lay over it.
+#[test]
+fn the_sign_tools_follow_the_object_and_keep_off_it() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text":"Brot", "width": 200, "x": 60, "y": 60})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(4);
+    let tools = |h: &Harness<'static, SlideApp>| h.get_by_label("Gebärdentext bearbeiten").rect().union(h.get_by_label("Abstand Bild–Text").rect());
+    let frame = |h: &Harness<'static, SlideApp>| {
+        let st = h.state().session.active().unwrap();
+        let x = st.shape(st.selection.shapes[0]).unwrap().xfrm.unwrap();
+        egui::Rect::from_two_pos(screen(h.state(), x.x, x.y), screen(h.state(), x.x + x.w, x.y + x.h))
+    };
+    // Pull the right handle, step by step as a hand does.
+    let start = frame(&h).right_center();
+    h.hover_at(start);
+    h.run_steps(2);
+    h.drag_at(start);
+    h.run_steps(2);
+    for step in 1..=5 {
+        h.hover_at(start + vec2(60.0 * step as f32, 0.0));
+        h.run_steps(2);
+        assert!(!tools(&h).intersects(frame(&h)), "step {step}: {:?} over {:?}", tools(&h), frame(&h));
+    }
+    h.drop_at(start + vec2(300.0, 0.0));
+    h.run_steps(3);
+    assert!(frame(&h).right() > start.x + 200.0, "the drag widened it");
+    let before = tools(&h);
+    h.state_mut().run("signtext.set", json!({"lineSpacing": 3.0, "text": "Brot\nMilch"})).unwrap();
+    h.run_steps(3);
+    assert_eq!(tools(&h), before, "growing downwards beside the tools leaves them alone");
+}
+
 #[test]
 fn keys_in_the_sign_tools_stay_in_their_field() {
     let mut s = Session::with_new();
