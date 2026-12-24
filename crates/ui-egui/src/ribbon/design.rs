@@ -211,17 +211,7 @@ fn design_options(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     });
     row.group(RibbonGroup::new("slide-size", tl!("Slide Size"), Icon::SlideSize.id().into()), |ui| {
         ui.horizontal(|ui| {
-            let button = Button::new(tl!("Slide\nSize")).icon(Icon::SlideSize.id()).arrangement(Arrangement::Stacked).popup(PopupKind::Menu).show(ui);
-            Menu::new(tl!("Slide Size")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
-                for (label, preset) in [("Standard (4:3)", "standard"), ("Widescreen (16:9)", "widescreen")] {
-                    if MenuItem::new(tl!(label)).show(ui).ran {
-                        let _ = app.run("design.slideSize", json!({"preset": preset}));
-                    }
-                }
-                if MenuItem::new(tl!("Page Setup…")).show(ui).ran {
-                    app.open_dialog("slideSize", json!({}));
-                }
-            });
+            slide_size_button(app, ui, tl!("Slide\nSize"));
             Button::command(CommandRef::with_params("view.pane", json!({"pane": "background"})))
                 .label(tl!("Format\nBackground"))
                 .icon(Icon::FormatBackground.id())
@@ -235,6 +225,21 @@ fn design_options(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .icon(Icon::DesignIdeas.id())
             .arrangement(Arrangement::Stacked)
             .show(ui);
+    });
+}
+
+/// The slide size button with its menu of presets and the page setup dialog.
+pub(super) fn slide_size_button(app: &mut SlideApp, ui: &mut Ui, label: &'static str) {
+    let button = Button::new(label).icon(Icon::SlideSize.id()).arrangement(Arrangement::Stacked).popup(PopupKind::Menu).show(ui);
+    Menu::new(tl!("Slide Size")).opened_by(&button.response, Trigger::Click).show(ui, |ui, _| {
+        for (label, preset) in [("Standard (4:3)", "standard"), ("Widescreen (16:9)", "widescreen")] {
+            if MenuItem::new(tl!(label)).show(ui).ran {
+                let _ = app.run("design.slideSize", json!({"preset": preset}));
+            }
+        }
+        if MenuItem::new(tl!("Page Setup…")).show(ui).ran {
+            app.open_dialog("slideSize", json!({}));
+        }
     });
 }
 
