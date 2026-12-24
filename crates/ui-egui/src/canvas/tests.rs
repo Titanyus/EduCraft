@@ -1013,6 +1013,22 @@ fn a_deck_with_no_slides_shows_each_pane_once() {
 }
 
 #[test]
+fn a_text_box_without_any_known_sign_is_converted_and_marked() {
+    let path = std::env::temp_dir().join(format!("educraft-no-sign-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let png = deckcraft_render::Image { width: 4, height: 4, pixels: [90, 140, 20, 255].repeat(16) }.to_png();
+    std::fs::write(path.join("Apfel.png"), png).unwrap();
+    let mut s = Session::with_new();
+    s.execute("insert.textBox", &json!({"text": "Quastenflosser", "rect": [180, 160, 300, 70]})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.state_mut().ui.sign_library = Some(path.to_string_lossy().into_owned());
+    h.state_mut().run("app.convertSignText", json!({})).unwrap();
+    h.run_steps(4);
+    std::fs::remove_dir_all(path).unwrap();
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Quastenflosser, keine Gebärde gefunden");
+}
+
+#[test]
 fn a_sign_table_is_typed_in_grows_by_rows_and_takes_several_signs_per_word() {
     let path = std::env::temp_dir().join(format!("educraft-table-signs-{}", std::process::id()));
     std::fs::create_dir(&path).unwrap();
