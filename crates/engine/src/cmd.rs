@@ -28,6 +28,7 @@ pub mod shape;
 mod sign_body;
 mod sign_cover;
 mod sign_exceptions;
+mod sign_fill;
 mod sign_library;
 mod sign_look;
 mod sign_table;
@@ -203,6 +204,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(sign_exceptions::specs());
         v.extend(sign_table::specs());
         v.extend(sign_cover::specs());
+        v.extend(sign_fill::specs());
         v.extend(media::specs());
         v.extend(artistic::specs());
         v.extend(zoom::specs());

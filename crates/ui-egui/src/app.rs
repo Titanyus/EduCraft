@@ -24,6 +24,7 @@ mod frame;
 mod input;
 mod keys;
 mod playback;
+mod sign_fill;
 
 pub(crate) use commands::GRID_SPACING_RANGE;
 pub(crate) use control::AgentInput;
@@ -478,6 +479,7 @@ impl SlideApp {
         self.sync_backstage();
         self.keyboard(&ctx);
         self.sync_backstage();
+        self.fill_missing_signs(&ctx);
         // The preview clock reads the frame's time once, in the pass that receives the frame's input; a rerun pass of
         // the same frame shows the same moment.
         if self.show.is_some() {

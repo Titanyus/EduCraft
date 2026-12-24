@@ -510,40 +510,58 @@ impl PictureFinder {
     }
 }
 
-/// Add pictures to the words of `sign` that have none. Of several signs the first is taken and
-/// the word marked ambiguous; copies of one picture in several folders are one sign.
-pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, alphabet: Alphabet) -> Result<Vec<Value>> {
-    let library = Library::open(Path::new(root), alphabet)?;
-    let dictionary = library.numbered();
-    let mut cached = HashMap::<Vec<usize>, Option<(SignPicture, bool)>>::new();
-    let mut total = 0;
-    let mut unresolved = Vec::new();
-    for span in signs::spans(&sign.text, &dictionary)? {
-        if sign.annotations.iter().any(|a| a.start < span.end && a.end > span.start) {
-            continue;
-        }
-        let mut ranked: Vec<(bool, usize)> = span.candidates.iter().filter_map(|id| Some((!span.preferred.contains(id), id.parse().ok()?))).collect();
-        ranked.sort_unstable();
-        let found: Vec<usize> = ranked.into_iter().map(|(_, index)| index).collect();
-        if !cached.contains_key(&found) {
-            let picture = first_picture(doc, &library, &found, &mut total);
-            cached.insert(found.clone(), picture);
-        }
-        let Some((picture, ambiguous)) = cached.get(&found).and_then(Option::as_ref) else {
-            unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": false}));
-            continue;
-        };
-        if *ambiguous {
-            unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": true}));
-        }
-        sign.annotations.push(SignAnnotation {
-            start: span.start,
-            end: span.end,
-            pictures: vec![picture.clone()],
-            ambiguous: *ambiguous,
-            hidden: false,
-        });
+/// A sign folder read once, to look up the words of several texts.
+pub(super) struct SignFinder {
+    library: Library,
+    dictionary: serde_json::Map<String, Value>,
+}
+
+impl SignFinder {
+    pub(super) fn open(root: &Path, alphabet: Alphabet) -> Result<Self> {
+        let library = Library::open(root, alphabet)?;
+        let dictionary = library.numbered();
+        Ok(Self { library, dictionary })
     }
-    sign.annotations.sort_by_key(|a| a.start);
-    Ok(unresolved)
+
+    /// Add pictures to the words of `sign` that have none. Of several signs the first is taken and
+    /// the word marked ambiguous; copies of one picture in several folders are one sign.
+    pub(super) fn attach(&self, doc: &mut Presentation, sign: &mut SignText) -> Result<Vec<Value>> {
+        let mut cached = HashMap::<Vec<usize>, Option<(SignPicture, bool)>>::new();
+        let mut total = 0;
+        let mut unresolved = Vec::new();
+        for span in signs::spans(&sign.text, &self.dictionary)? {
+            if sign.annotations.iter().any(|a| a.start < span.end && a.end > span.start) {
+                continue;
+            }
+            let mut ranked: Vec<(bool, usize)> =
+                span.candidates.iter().filter_map(|id| Some((!span.preferred.contains(id), id.parse().ok()?))).collect();
+            ranked.sort_unstable();
+            let found: Vec<usize> = ranked.into_iter().map(|(_, index)| index).collect();
+            if !cached.contains_key(&found) {
+                let picture = first_picture(doc, &self.library, &found, &mut total);
+                cached.insert(found.clone(), picture);
+            }
+            let Some((picture, ambiguous)) = cached.get(&found).and_then(Option::as_ref) else {
+                unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": false}));
+                continue;
+            };
+            if *ambiguous {
+                unresolved.push(json!({"start": span.start, "end": span.end, "ambiguous": true}));
+            }
+            sign.annotations.push(SignAnnotation {
+                start: span.start,
+                end: span.end,
+                pictures: vec![picture.clone()],
+                ambiguous: *ambiguous,
+                hidden: false,
+            });
+        }
+        sign.annotations.sort_by_key(|a| a.start);
+        Ok(unresolved)
+    }
+}
+
+/// [`SignFinder::attach`] for a single text.
+pub(super) fn attach(doc: &mut Presentation, sign: &mut SignText, root: &str, alphabet: Alphabet) -> Result<Vec<Value>> {
+    SignFinder::open(Path::new(root), alphabet)?.attach(doc, sign)
 }
