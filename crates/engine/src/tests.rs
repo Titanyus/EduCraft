@@ -1979,6 +1979,13 @@ fn themes_and_slide_size() {
     assert_eq!((s.doc().unwrap().doc.slide_size.width, s.doc().unwrap().doc.slide_size.height), (540.0, 960.0));
     s.execute("design.slideSize", &json!({"w": 540.0, "h": 960.0, "orientation": "landscape"})).unwrap();
     assert_eq!((s.doc().unwrap().doc.slide_size.width, s.doc().unwrap().doc.slide_size.height), (960.0, 540.0));
+    // A4 is the sheet itself (210 x 297 mm), so a worksheet fills the page when printed.
+    for (orientation, w_mm, h_mm) in [("portrait", 210.0, 297.0), ("landscape", 297.0, 210.0)] {
+        s.execute("design.slideSize", &json!({"preset": "a4", "orientation": orientation})).unwrap();
+        let size = s.doc().unwrap().doc.slide_size;
+        let mm = |pt: f64| pt * 25.4 / 72.0;
+        assert!((mm(size.width) - w_mm).abs() < 0.1 && (mm(size.height) - h_mm).abs() < 0.1, "{orientation}: {size:?}");
+    }
     assert!(s.execute("design.slideSize", &json!({"preset": "standard", "orientation": "sideways"})).is_err());
     s.execute("design.headerFooter", &json!({"slideNumber": true, "footer": true, "footerText": "Hello"})).unwrap();
     let v = s.execute("slide.inspect", &json!({})).unwrap();

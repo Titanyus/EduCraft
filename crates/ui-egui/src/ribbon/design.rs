@@ -238,6 +238,11 @@ pub(super) fn slide_size_button(app: &mut SlideApp, ui: &mut Ui, label: &'static
                 let _ = app.run("design.slideSize", json!({"preset": preset}));
             }
         }
+        for (label, orientation) in [("A4 Hochformat", "portrait"), ("A4 Querformat", "landscape")] {
+            if MenuItem::new(tl!(label)).show(ui).ran {
+                let _ = app.run("design.slideSize", json!({"preset": "a4", "orientation": orientation}));
+            }
+        }
         if MenuItem::new(tl!("Page Setup…")).show(ui).ran {
             app.open_dialog("slideSize", json!({}));
         }
