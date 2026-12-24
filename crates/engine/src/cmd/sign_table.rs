@@ -5,7 +5,7 @@
 
 use deckcraft_geom::Xfrm;
 use deckcraft_model::text::RunProps;
-use deckcraft_model::{Cell, CellPicture, MediaId, Shape, ShapeKind, SignText, Table};
+use deckcraft_model::{Cell, CellPicture, Line, MediaId, Shape, ShapeKind, SignText, Table};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, NO_ID_SPACE, bad, bool_or, cmd, f64_param, has_selection, has_slide, str_param, usize_param};
@@ -13,9 +13,12 @@ use crate::{Result, Session, Target};
 
 const CREATE: &str = "signtable.create";
 const PICTURE: &str = "signtable.picture";
+const LINE_COLOR: &str = "signtable.lineColor";
 const MAX_ROWS: usize = 75;
 const ROW_HEIGHT: f64 = 120.0;
 const TEXT_SIZE: f64 = 20.0;
+/// The lines the `grid` table style draws where a cell has none of its own.
+const GRID_WIDTH: f64 = 0.75;
 
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
@@ -36,6 +39,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "{id?, cell: [r, c] of a picture cell, path?, data?: base64, name?, library?: local picture folder, key?: which picture of `library` from signtext.search, none?: bool (take the picture out)}",
             has_selection,
             picture
+        ),
+        cmd!(
+            "signtable.lineColor",
+            "Rahmenfarbe",
+            [],
+            None,
+            "{id?, color}: colour every line of the table; widths stay, and so do places without a line",
+            has_selection,
+            line_color
         ),
     ]
 }
@@ -100,6 +112,20 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         // What was taken out stays out until the word changes.
         let settled = cell.sign_text.as_ref().filter(|_| new.media.is_none()).map(|sign| sign.text.clone());
         cell.picture = Some(CellPicture { found_for: settled, ..new.clone() });
+        Ok(())
+    })
+}
+
+fn line_color(s: &mut Session, p: &Value) -> Result<Value> {
+    let color = super::color_param(p, "color").ok_or_else(|| bad(LINE_COLOR, "Gib eine gültige Farbe an."))?;
+    super::table::with_table(s, p, LINE_COLOR, move |t| {
+        for line in t.rows.iter_mut().flat_map(|row| &mut row.cells).flat_map(|cell| &mut cell.borders) {
+            match line {
+                Some(line) if line.fill.as_ref().is_some_and(deckcraft_model::Fill::is_none) => {}
+                Some(line) => line.fill = Some(deckcraft_model::Fill::solid(color.clone())),
+                None => *line = Some(Line::solid(color.clone(), GRID_WIDTH)),
+            }
+        }
         Ok(())
     })
 }

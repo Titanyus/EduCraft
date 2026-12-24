@@ -141,11 +141,13 @@ fn fill(table: &mut Table, first: usize, fields: Vec<Cell>) {
     let columns = table.n_cols().max(1);
     let heights: Vec<f64> = table.rows.iter().skip(first).map(|row| row.height).collect();
     table.rows.truncate(first);
+    // Free places keep the lines of the grid.
+    let borders = fields.first().map(|field| field.borders.clone()).unwrap_or_default();
     let mut fields = fields.into_iter().peekable();
     while fields.peek().is_some() {
         let height = heights.get(table.rows.len() - first).or(heights.last()).copied().unwrap_or(FIELD_HEIGHT);
         let mut cells: Vec<Cell> = fields.by_ref().take(columns).collect();
-        cells.resize_with(columns, || Cell::new(""));
+        cells.resize_with(columns, || Cell { borders: borders.clone(), ..Cell::new("") });
         table.rows.push(Row { height, cells });
     }
 }
@@ -205,9 +207,10 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad(ADD, "Ein Deckblatt kann höchstens 100 Felder haben."));
         }
         let at = after.map_or(fields.len(), |after| after + 1);
-        let like = at.checked_sub(1).and_then(|before| fields.get(before)).and_then(|cell| cell.sign_text.as_deref());
-        let sign = like.map(super::sign_table::blank_like).ok_or_else(|| bad(ADD, NO_FIELD))?;
-        fields.insert(at, field(sign));
+        let like = at.checked_sub(1).and_then(|before| fields.get(before)).ok_or_else(|| bad(ADD, NO_FIELD))?;
+        let sign = like.sign_text.as_deref().map(super::sign_table::blank_like).ok_or_else(|| bad(ADD, NO_FIELD))?;
+        let new = Cell { borders: like.borders.clone(), ..field(sign) };
+        fields.insert(at, new);
         Ok(at)
     })?;
     Ok(json!({"id": id, "cell": cell}))
@@ -386,6 +389,23 @@ mod tests {
         assert_eq!(words(&s), [["a", "b", "d", "c"]]);
         assert!(s.execute(REMOVE, &json!({"cell": [0, 0]})).is_err(), "the heading is no field");
         assert_eq!(table(&s).cell(0, 0).unwrap().plain_text(), "Zutaten:");
+    }
+
+    #[test]
+    fn coloured_lines_stay_whole_when_fields_come_and_the_heading_stays_open() {
+        let mut s = cover_of(&["a", "b", "c", "d"]);
+        s.execute("signtable.lineColor", &json!({"color": "#0000ff"})).unwrap();
+        s.execute(ADD, &json!({})).unwrap();
+        let table = table(&s);
+        let field = &table.cell(1, 0).unwrap().borders;
+        assert!(field.iter().all(Option::is_some));
+        for c in 0..PER_ROW {
+            assert_eq!(&table.cell(2, c).unwrap().borders, field, "column {c}");
+        }
+        let heading = &table.cell(0, 0).unwrap().borders;
+        assert!(heading[..3].iter().all(|line| line == &Some(Line::none())));
+        assert_eq!(heading[3], field[2]);
+        assert!(s.execute("signtable.lineColor", &json!({"color": "nix"})).is_err());
     }
 
     #[test]

@@ -414,8 +414,12 @@ fn the_sign_popup_searches_while_typing_and_hides_a_sign() {
         h.run_steps(3);
         assert_eq!(first(&h).hidden, hidden);
     }
-    h.get_by_label("Gebärden suchen").click();
-    h.run_steps(2);
+    // Clicking the word again opens the search ready to type in.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_label("Gebärden suchen").is_none());
+    h.get_by_role_and_label(Role::Button, "Gebärden zur Auswahl · Brot").click();
+    h.run_steps(3);
     for letter in ["a", "p", "f"] {
         h.event(Event::Text(letter.into()));
         h.run_steps(2);
@@ -471,6 +475,29 @@ fn a_click_on_the_slide_keeps_a_number_typed_in_the_sign_tools() {
 }
 
 /// A click beside the frame, on the reach of its handles or on the turn handle, left the object selected.
+#[test]
+fn the_sign_tools_colour_the_whole_background_and_the_frame() {
+    let mut s = Session::with_new();
+    s.execute("signtext.create", &json!({"text": "Brot", "width": 320, "x": 180, "y": 160})).unwrap();
+    let mut h = crate::test_harness::harness(s, Services::default());
+    h.run_steps(3);
+    let shape = |h: &Harness<'static, SlideApp>| h.state().session.active().and_then(|st| st.shape(st.selection.shapes[0])).unwrap().clone();
+    assert!(h.query_by_role_and_label(Role::Button, "Rahmenfarbe").is_none(), "there is no frame to colour yet");
+    h.get_by_role_and_label(Role::Button, "Rahmen").click();
+    h.run_steps(3);
+    let before = shape(&h);
+    h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
+    h.run_steps(3);
+    let after = shape(&h);
+    assert!(matches!(after.fill, Some(deckcraft_model::Fill::Solid { .. })));
+    assert_eq!(after.sign_text, before.sign_text, "the words keep their look");
+    let (old, new) = (before.line.unwrap(), after.line.unwrap());
+    assert_ne!(new.fill, old.fill);
+    assert_eq!(new.width, old.width);
+}
+
 #[test]
 fn one_click_beside_a_sign_text_deselects_it() {
     let mut s = Session::with_new();
@@ -1085,6 +1112,16 @@ fn a_recipe_cover_is_filled_by_typing_and_its_fields_and_pictures_can_be_changed
     assert_eq!(table(&h).cell(2, 0).unwrap().plain_text(), "Salz");
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
+    // The background goes to the field in use alone, the line colour to all of them.
+    h.get_by_role_and_label(Role::Button, "Hintergrundfarbe").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Rahmenfarbe").click();
+    h.run_steps(3);
+    let painted = table(&h);
+    let filled = |r: usize, c: usize| painted.cell(r, c).unwrap().fill.is_some();
+    assert!(filled(2, 0) && !filled(1, 3) && !filled(0, 0));
+    assert_eq!(painted.cell(1, 0).unwrap().borders, painted.cell(2, 0).unwrap().borders);
+    assert!(painted.cell(1, 0).unwrap().borders[0].is_some());
     // The folder offers other pictures for a field.
     h.get_by_role_and_label(Role::Button, "Bild einfügen, Feld 5").click();
     h.run_steps(14);

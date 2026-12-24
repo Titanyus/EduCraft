@@ -7,6 +7,7 @@ use craft::ui::contract::{Bind, FieldLayout, GlyphLabel, LabelKind, Props as _, 
 use craft::ui::form::Field;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::{UnitKind, Word};
+use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::text::{NumberField, StepArrows, TextField};
 use deckcraft_engine::{Mods, PointerEvent, PointerKind};
 use deckcraft_geom::{Affine, Point};
@@ -16,6 +17,7 @@ use serde_json::json;
 
 use crate::SlideApp;
 use crate::icons::Icon;
+use crate::ribbon::home::{SignPaint, sign_frame_color, sign_text_tools};
 
 const LOOKUP: &str = "educraft.sign-lookup";
 /// The width of the sign tools: two value fields side by side.
@@ -58,6 +60,8 @@ struct Choices {
     options: Vec<Choice>,
     error: Option<String>,
     search: Search,
+    /// Just opened: the search field takes the focus.
+    opening: bool,
 }
 
 /// The search field of the choices and what it found.
@@ -285,7 +289,7 @@ fn alternatives(app: &mut SlideApp, ui: &Ui, target: Target, cell: CellAt, range
     } else {
         Err(tl!("Wähle zuerst einen Gebärdenordner aus.").into())
     };
-    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default() };
+    let mut popup = Choices { target, cell, add: false, range, text, options: Vec::new(), error: None, search: Search::default(), opening: true };
     match result {
         Ok(values) => popup.options = choices(ui, &values),
         Err(error) => popup.error = Some(error),
@@ -443,6 +447,12 @@ fn row_tools(app: &SlideApp, ui: &mut Ui, target: Target, rows: usize) -> Option
     clicked
 }
 
+/// What the background colour of table `target` goes to: the cells selected in it, else `tile`.
+fn tile_paint(app: &SlideApp, target: Target, tile: Vec<(usize, usize)>) -> SignPaint {
+    let selected = app.session.active().and_then(|st| st.selection.cells).is_some_and(|(id, ..)| id == target.shape);
+    SignPaint::Cells(target.shape, (!selected).then_some(tile))
+}
+
 /// Where the field last used in cover `target` is kept.
 fn field_memory(target: Target) -> Id {
     Id::unique(("educraft.sign-field", target))
@@ -510,7 +520,15 @@ fn change_fields(app: &mut SlideApp, ui: &Ui, target: Target, command: &str, mut
 }
 
 /// Sizes of the cover: of all fields, or of the heading while that is in use.
-fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mut serde_json::Value, live: &mut bool) {
+fn cover_look(
+    app: &mut SlideApp,
+    ui: &mut Ui,
+    target: Target,
+    texts: &[Shown],
+    current: (usize, usize),
+    change: &mut serde_json::Value,
+    live: &mut bool,
+) {
     let Some(look) = texts.iter().find(|text| text.cell == Some(current)).map(|text| &text.sign) else { return };
     let heading = look.arrangement != SignArrangement::Card;
     change["heading"] = json!(heading);
@@ -530,9 +548,12 @@ fn cover_look(ui: &mut Ui, texts: &[Shown], current: (usize, usize), change: &mu
     let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
     let setting =
         Setting { icon: Icon::FontGrow, label: "Schriftgröße", value: size, range: 1.0..=4000.0, step: 1.0, drag: 0.25, unit: UnitKind::Points };
-    if let Some(size) = setting.show(ui, live) {
-        change["size"] = json!(size);
-    }
+    ui.horizontal(|ui| {
+        if let Some(size) = setting.show(ui, live) {
+            change["size"] = json!(size);
+        }
+        sign_frame_color(app, ui, target.shape, true);
+    });
 }
 
 /// The choice of a picture for one field of a cover.
@@ -779,7 +800,7 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
             signs: layout.signs.into_iter().map(|(range, rect)| (range, screen_rect(rect, content, space))).collect(),
         };
         let texts: Vec<_> = laid_out(&ctx, shape, transform).into_iter().map(on_screen).collect();
-        let rows = if let ShapeKind::Table(table) = &shape.kind { Some(table.n_rows()) } else { None };
+        let rows = if let ShapeKind::Table(table) = &shape.kind { Some((table.n_rows(), table.n_cols())) } else { None };
         let cover = cover_table(shape).map(field_cells);
         Some((
             Target { document: st.uid, slide: slide.id, shape: *id },
@@ -833,12 +854,15 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                     cover_cell = Some(current);
                     field_change = field_tools(ui, cover, current);
                     ui.separator();
-                    crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
-                    cover_look(ui, &texts, current, &mut cover_change, &mut live);
+                    sign_text_tools(app, ui, TOOLS_WIDTH, &tile_paint(app, target, vec![current]));
+                    cover_look(app, ui, target, &texts, current, &mut cover_change, &mut live);
                     return;
                 }
-                if let Some(rows) = rows {
+                let paint = if let Some((rows, columns)) = rows {
                     row_change = row_tools(app, ui, target, rows);
+                    let row = current_row(app, target, rows, ui.ctx().data(|data| data.get_temp(row_memory(target))));
+                    // The picture and the sentence of a row are one tile.
+                    tile_paint(app, target, (0..columns).map(|column| (row, column)).collect())
                 } else {
                     let row = Vec2::new(TOOLS_WIDTH, ui.spacing().interact_size.y);
                     ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -848,16 +872,25 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                         if IconButton::new(Icon::SignFrame.id()).label(tl!("Rahmen")).selected(look.framed).show(ui).clicked() {
                             change["framed"] = json!(!look.framed);
                         }
+                        if look.framed {
+                            sign_frame_color(app, ui, target.shape, false);
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             to_text = IconButton::new(Icon::SignToText.id()).label(tl!("In normalen Text umwandeln")).show(ui).clicked();
                         });
                     });
-                }
+                    SignPaint::Object(target.shape)
+                };
                 ui.separator();
-                crate::ribbon::home::sign_text_tools(app, ui, TOOLS_WIDTH);
+                sign_text_tools(app, ui, TOOLS_WIDTH, &paint);
                 let points = |icon, label, value, range, step, drag| Setting { icon, label, value, range, step, drag, unit: UnitKind::Points };
                 let size = look.styles.first().and_then(|style| style.props.size).unwrap_or(16.0);
-                font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                ui.horizontal(|ui| {
+                    font_size = points(Icon::FontGrow, "Schriftgröße", size, 1.0..=4000.0, 1.0, 0.25).show(ui, &mut live);
+                    if rows.is_some() {
+                        sign_frame_color(app, ui, target.shape, true);
+                    }
+                });
                 let mut percent = |ui: &mut Ui, key: &str, icon, label, factor: f64, min: f64, step: f64| {
                     let setting = Setting { icon, label, value: factor * 100.0, range: min..=400.0, step, drag: 1.0, unit: UnitKind::Percent };
                     if let Some(percent) = setting.show(ui, &mut live) {
@@ -1014,7 +1047,11 @@ pub(super) fn show(app: &mut SlideApp, ui: &mut Ui, space: &CanvasSpace) {
                 if app.ui.sign_library.is_some() {
                     let name = tl!("Gebärden suchen");
                     let before = popup.search.query.clone();
-                    TextField::search(name, Bind::bound(&mut popup.search.query)).placeholder(name).sizing(Sizing::FillWidth).show(ui);
+                    let mut field = TextField::search(name, Bind::bound(&mut popup.search.query)).placeholder(name).sizing(Sizing::FillWidth);
+                    if std::mem::take(&mut popup.opening) {
+                        field = field.request_focus(FocusRequest::Take);
+                    }
+                    field.show(ui);
                     if popup.search.query != before {
                         popup.search.typed = ui.input(|input| input.time);
                     }

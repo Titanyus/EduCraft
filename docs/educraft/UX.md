@@ -31,7 +31,7 @@ In EduCraft gruppiert **Auswahl einrahmen** die ausgewählten Objekte mit einem 
 
 Schreibe direkt in ein normales Textfeld auf der Folie. Wähle **Gebärden → Gebärdentext** oder **In Gebärdentext umwandeln** im Kontextmenü. Beim ersten Umwandeln fragt die Desktop-App nach dem lokalen Gebärdenordner. **Durchsuchen** öffnet die Ordnerauswahl des Betriebssystems. Den gespeicherten Ordner erreichst du in den Einstellungen unter **Verzeichnisse → Gebärden**. Solange kein Ordner festgelegt ist, führt der Knopf **Gebärdenordner festlegen** im Tab **Gebärden** dorthin. EduCraft wandelt das Textfeld an seiner Position um und bettet eindeutig zugeordnete Bilder oberhalb der Wörter ein.
 
-Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Dieselben Funktionen stehen auch im Werkzeugfenster am Objekt: Schriftart, Schriftgröße, Schriftfarbe und Textmarkerfarbe, Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen, das Löschen der Formatierung sowie linksbündig, zentriert, rechtsbündig und Blocksatz.
+Schriftfamilie, Größe, Farbe, Fettdruck, Kursivschrift und Ausrichtung bleiben beim Konvertieren erhalten. Wähle das Gebärdenobjekt aus, um diese Eigenschaften über **Start** weiterhin zu ändern. Dieselben Funktionen stehen auch im Werkzeugfenster am Objekt: Schriftart, Schriftgröße, Schriftfarbe, Fett, Kursiv, Unterstreichen, Durchstreichen, Hochstellen, Tiefstellen, das Löschen der Formatierung sowie linksbündig, zentriert, rechtsbündig und Blocksatz.
 
 Am ausgewählten Objekt erscheint ein Werkzeugfenster. Schreibe direkt auf der Folie weiter, ein Doppelklick setzt den Cursor. Nach rund 300 ms Tipp-Pause sucht EduCraft die passenden Bilder im eingestellten Gebärdenordner. Bereits zugeordnete Bilder an unveränderten Wörtern bleiben erhalten.
 
@@ -39,7 +39,7 @@ Die Regler für Schriftgröße, Bildgröße, Wortabstand, Zeilenabstand und Abst
 
 Ziehe einen seitlichen Griff, um die Umbruchbreite zu ändern. Oben und unten kannst du eine Mindesthöhe vorgeben. Das Objekt wächst mit dem Inhalt. Ziehe den unteren Griff bis zum Inhalt zurück, um überschüssigen Platz zu entfernen.
 
-Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Der Tab **Gebärden** enthält die drei Funktionen **Gebärdentext**, **Auswahl einrahmen** und **Icon-Bibliothek**.
+Im Werkzeugfenster findest du auch die weiteren Optionen. Dort kannst du **Gebärdentext bearbeiten** öffnen, den Rahmen ein- und ausschalten, die Bilder unabhängig von der Schrift skalieren und den Wortabstand ändern. Die Ausgangsgröße der Bilder richtet sich nach der Schriftgröße. Die Bilder folgen ihren Wörtern beim Verschieben und Umbruch. Ein Klick auf ein Wort oder Bild des ausgewählten Objekts zeigt verfügbare Alternativen aus dem Gebärdenordner. Das Suchfeld ist dabei sofort bereit, du kannst direkt tippen. **Hintergrundfarbe** färbt alles innerhalb des Rahmens, bei ausgeschaltetem Rahmen dieselbe Fläche. **Rahmenfarbe** erscheint neben dem Rahmenknopf, sobald der Rahmen eingeschaltet ist. Der Tab **Gebärden** enthält die drei Funktionen **Gebärdentext**, **Auswahl einrahmen** und **Icon-Bibliothek**.
 
 Mehrwortausdrücke bleiben beim Umbruch zusammen. Der Export als Bild oder PDF zeigt das Layout. Für PowerPoint wird jeder Gebärdentext in eine Gruppe aus einzelnen Bildern und Textfeldern zerlegt, ein Textfeld je Wort. Das geht nur in eine Richtung: In der PowerPoint-Datei lässt er sich nicht mehr als Gebärdentext bearbeiten.
 
@@ -57,13 +57,14 @@ Die CLI verwendet `signtext.create`, `signtext.convert`, `signtext.set` und `sig
 - Rechts schreibst du mit einem Doppelklick in das Feld. Nach kurzer Tipp-Pause erscheinen die Gebärden über den Wörtern. Mit Tab geht es in die nächste Zeile, in der letzten Zeile kommt eine neue dazu.
 - Ein Klick auf ein Wort der ausgewählten Tabelle öffnet die Gebärdenauswahl wie beim Gebärdentext.
 - Das Werkzeugfenster fügt über und unter der genannten Zeile eine neue ein oder löscht sie. Bildgröße, Abstände und Schriftgröße gelten für die ganze Tabelle.
+- **Hintergrundfarbe** färbt die genannte Zeile mit Bild und Satz. Sind Felder markiert, färbt sie nur diese. **Rahmenfarbe** färbt alle Linien der Tabelle.
 - Linien und Spaltenbreiten änderst du wie bei jeder Tabelle. Felder lassen sich hier nicht verbinden oder teilen.
 
 In der Gebärdenauswahl setzt **+ Weitere Gebärde daneben** die nächste gewählte Gebärde neben die vorhandene, etwa Nuss und Creme über „Nusscreme“. Das gilt auch im Gebärdentext. Ein Wort kann bis zu acht Gebärden haben.
 
 In PowerPoint wird daraus eine gewöhnliche Tabelle. Bilder, Gebärden und Wörter liegen als Gruppe darüber.
 
-Die CLI verwendet `signtable.create` und `signtable.picture`. Die Befehle `signtext.*` nehmen das Feld als `cell` an, zum Beispiel `[0, 1]`.
+Die CLI verwendet `signtable.create`, `signtable.picture` und `signtable.lineColor`. Den Hintergrund setzt `table.cellFill`. Die Befehle `signtext.*` nehmen das Feld als `cell` an, zum Beispiel `[0, 1]`.
 
 ## Rezept-Deckblatt
 
@@ -75,6 +76,7 @@ Die CLI verwendet `signtable.create` und `signtable.picture`. Die Befehle `signt
 - Das Bild kommt aus dem **Bilder-Ordner**, den du in den Einstellungen unter **Verzeichnisse** festlegst. Die Dateien heißen nach dem Gegenstand, etwa `Schneebesen.jpg`. Ändert sich das Wort, ändert sich auch das Bild. Ein selbst gewähltes Bild bleibt.
 - Ein Klick auf das Bild sucht im Bilder-Ordner oder fügt ein eigenes Bild ein. Ohne Bilder-Ordner öffnet sich gleich die Dateiauswahl.
 - Das Werkzeugfenster fügt Felder hinzu, entfernt und verschiebt sie. Bildgröße, Abstand und Schriftgröße gelten für alle Felder, oder für die Überschrift, solange du dort arbeitest.
+- **Hintergrundfarbe** färbt das genannte Feld oder die Überschrift. Sind mehrere Felder markiert, färbt sie alle. **Rahmenfarbe** färbt alle Linien.
 
 In PowerPoint wird daraus wie bei der Rezeptseite eine gewöhnliche Tabelle mit einer Gruppe darüber.
 
