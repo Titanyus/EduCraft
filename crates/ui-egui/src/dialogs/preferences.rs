@@ -267,7 +267,7 @@ impl AgentsPart {
     fn show(&mut self, ui: &mut Ui) -> bool {
         if !self.mcp_flag {
             craft::ui::display::Text::new(tl!(
-                "Agents use DeckCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
+                "Agents use EduCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
             ))
             .shade(craft::ui::display::Shade::Muted)
             .show(ui);
@@ -916,7 +916,7 @@ mod agents_ok_tests {
         });
         let agents = crate::agents::Agents::new(
             Some(base.join("settings")),
-            "DeckCraft test".into(),
+            "EduCraft test".into(),
             AgentSwitch::fixed(true, false),
             AgentSettings::default(),
             save,

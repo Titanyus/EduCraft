@@ -14,6 +14,7 @@ use craft::ui::style::DataColor;
 use craft::ui::tile_grid::{CaptionPlace, PictureEdge, Tile, TileGrid, TileGroup};
 use deckcraft_color::ColorScheme;
 use deckcraft_engine::DocState;
+use deckcraft_model::theme::theme_label;
 use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
@@ -39,7 +40,7 @@ fn theme_gallery(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
         .iter()
         .zip(&paints)
         .enumerate()
-        .map(|(i, (name, paint))| GalleryItem { key: i, label: name.clone().into(), face: GalleryFace::Paint(&**paint) })
+        .map(|(i, (name, paint))| GalleryItem { key: i, label: theme_label(name).to_owned().into(), face: GalleryFace::Paint(&**paint) })
         .collect();
     let opened_paint = opened.map(|(theme, _)| move |cx: &ContentPainterCx, r: Rect| paint_theme_tile(cx, r, theme));
     if let (Some((theme, _)), Some(paint)) = (opened, opened_paint.as_ref()) {
@@ -59,7 +60,7 @@ fn theme_gallery(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                     return Tile::new(opened_scheme_label(&theme.name)).thumb(ThumbAspect::new(3, 2), move |cx, r| paint_theme_tile(cx, r, theme));
                 }
                 let th = &themes[i];
-                Tile::new(names[i].clone()).thumb(ThumbAspect::new(3, 2), move |cx, r| paint_theme_tile(cx, r, th))
+                Tile::new(theme_label(&names[i]).to_owned()).thumb(ThumbAspect::new(3, 2), move |cx, r| paint_theme_tile(cx, r, th))
             }) {
                 more_pick = Some(items[i].key);
                 cx.request_close();
@@ -247,7 +248,7 @@ fn opened_scheme_label(name: &str) -> String {
     if name.trim().is_empty() {
         tl!("Opened presentation").to_string()
     } else {
-        crate::i18n::fmt(tl!("{name} (opened presentation)"), &[("name", name)])
+        crate::i18n::fmt(tl!("{name} (opened presentation)"), &[("name", theme_label(name))])
     }
 }
 

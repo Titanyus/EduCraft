@@ -182,7 +182,7 @@ pub(super) fn text_face() -> Option<&'static ttf_parser::Face<'static>> {
             .map(|data| &*Box::leak((*data.font).as_ref().to_vec().into_boxed_slice()))
             .and_then(|bytes| ttf_parser::Face::parse(bytes, 0).ok());
         if face.is_none() {
-            log::warn!("DeckCraft icon text omitted: the framework's Inter Regular is missing or invalid");
+            log::warn!("EduCraft icon text omitted: the framework's Inter Regular is missing or invalid");
         }
         face
     })

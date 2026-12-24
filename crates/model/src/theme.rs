@@ -177,6 +177,12 @@ pub fn theme_variants(t: &Theme) -> Vec<ColorScheme> {
     out
 }
 
+/// The name a theme is shown under. The default theme is stored as "DeckCraft" in every existing
+/// presentation, so only its label follows the program's name.
+pub fn theme_label(name: &str) -> &str {
+    if name == "DeckCraft" { "EduCraft" } else { name }
+}
+
 /// Our original built-in themes (shown in Design ▸ Themes). Colours and names are our own.
 pub fn builtin_themes() -> Vec<Theme> {
     let t = |name: &str, colors: ColorScheme, major: &str, minor: &str| Theme {

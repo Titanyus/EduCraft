@@ -10,9 +10,10 @@ fn about_info(show_community: bool) -> AboutInfo {
     let info = AboutInfo::new(
         crate::flavor::app_name(),
         format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             tl!("Presentations and slide shows, rebuilt from scratch in pure Rust."),
-            tl!("An open-source, clean-room project. Not affiliated with Microsoft.")
+            tl!("An open-source, clean-room project. Not affiliated with Microsoft."),
+            crate::i18n::fmt(tl!("Based on DeckCraft {version} by the ArtCraft team."), &[("version", env!("CARGO_PKG_VERSION"))])
         ),
         build_version(),
     )
@@ -27,8 +28,8 @@ pub fn version_line() -> String {
     format!("Version {}", build_version())
 }
 
-/// "X.Y.Z" plus, for release builds, the short commit and build date. The version comes from
-/// `[workspace.package] version` (the single source of truth, `cargo xtask version`); the release
+/// "X.Y.Z" plus, for release builds, the short commit and build date. The version is
+/// `app_version::EDUCRAFT_VERSION`; the release
 /// workflow sets `DECKCRAFT_BUILD_SHA` / `DECKCRAFT_BUILD_DATE` at build time.
 fn build_version() -> String {
     let mut s = crate::flavor::version().to_string();
