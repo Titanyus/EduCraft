@@ -1,7 +1,10 @@
 # Local development builds embed the craft-fonts checkout next to this repo when it exists
-# (build.rs warns and continues without it). CI and releases set CRAFT_FONTS_DIR explicitly.
+# (build.rs warns and continues without it), and the interface translations of a craft-i18n
+# checkout next to it (without one the interface is English only). A variable set in the
+# environment wins; CI and releases set CRAFT_FONTS_DIR explicitly.
 [env]
 CRAFT_FONTS_DIR = { value = "../craft-fonts", relative = true }
+CRAFT_I18N_DIR = { value = "../craft-i18n", relative = true }
 
 [alias]
 xtask = "run --package xtask --"
