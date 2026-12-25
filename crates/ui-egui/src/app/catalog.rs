@@ -87,8 +87,8 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "app.signPreset",
-        label: "Presets",
-        params: "{save: name, id?} | {apply: name, id?} | {remove: name} → [names]: presets for the look of sign text, kept in the settings",
+        label: "Vorlagen",
+        params: "{save: name, id?} | {apply: name, id?} | {star: name or null} | {remove: name} → {names, starred}: templates for the look of sign text, kept in the settings. Saving under a known name updates it; new sign objects start with the starred one",
     },
     UiCommand { id: "app.find", label: "Find…", params: "{}" },
     UiCommand { id: "app.replace", label: "Replace…", params: "{}" },

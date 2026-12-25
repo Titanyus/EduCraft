@@ -49,6 +49,8 @@ use deckcraft_model::ShapeId;
 use serde::Serialize;
 use serde_json::Value;
 
+pub use sign_look::is_look;
+
 use crate::{EngineError, Result, Session};
 
 pub type Run = fn(&mut Session, &Value) -> Result<Value>;

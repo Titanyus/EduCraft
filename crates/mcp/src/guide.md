@@ -44,7 +44,7 @@ Write for signs: short main sentences, one statement each, everyday words. Not e
 | Breite | `signtext.set {"width": 460}` | in pt; the text wraps, the height follows |
 | Rahmen | `signtext.set {"framed": true, "cornerRadius": 12, "frameWidth": 1}` | radius and line in pt |
 | Schrift, Farbe, Ausrichtung | `format.*` on the selected object | as for any text |
-| Presets | `app.signPreset {"apply": "name"}` | the teacher's saved look; `{}` lists the names; only with EduCraft open |
+| Vorlagen | `app.signPreset {"apply": "name"}` | the teacher's saved look; `{}` lists the names and the starred one; only with EduCraft open. New sign texts, recipe pages and covers start with the starred one; values you give yourself go first |
 
 `signtext.look` reads the look of one object and `signtext.applyLook` gives it to another, so all texts of a sheet look the same.
 

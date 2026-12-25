@@ -339,6 +339,7 @@ icons! {
     ChevronRight => "chevron-right",
     DragHandle => "drag-handle",
     Star => "star",
+    StarOutline => "star-outline",
     Image => "image",
     Sparkle => "sparkle",
     Palette => "palette",

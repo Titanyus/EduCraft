@@ -46,6 +46,7 @@ impl SlideApp {
                 None => Err("no presentation is open".into()),
             }
         } else {
+            let params = crate::canvas::sign_presets::with_starred(&self.ui.sign_presets, id, params);
             self.session.execute(id, &params).map_err(|e| e.to_string())
         };
         match &r {
