@@ -74,6 +74,11 @@ Fonts come from [craft-fonts](https://github.com/storytold/craft-fonts): clone i
 (`../craft-fonts`) and local builds pick it up automatically; without it DeckCraft uses your system
 fonts.
 
+Interface translations, German among them, come from
+[craft-i18n](https://github.com/storytold/craft-i18n) the same way: clone it next to this repo
+(`../craft-i18n`) and check out the commit in `craft-i18n.rev`. Without it the interface is English
+only. `CRAFT_I18N_DIR` overrides the folder.
+
 ### Windows graphics
 
 **If the app doesn't open on Windows:** the desktop app initializes only DirectX 12 by default.
