@@ -31,7 +31,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rezept-Deckblatt einfügen",
             [],
             None,
-            "{fields?: 1-100 (default 4), heading?: text, x?, y?, width?} → {id}: a table with a heading and fields of a picture, a sign and a word, four in a row",
+            "{fields?: 1-100 (default 4), heading?: text, x?, y?, width?, look?: from signtext.look} → {id}: a table with a heading and fields of a picture, a sign and a word, four in a row",
             has_slide,
             create
         ),
@@ -125,6 +125,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let shape =
         Shape { name: "Rezept-Deckblatt".into(), xfrm: Some(Xfrm::new(x, y, width, height)), kind: ShapeKind::Table(table), ..Default::default() };
     let id = super::insert::add_shape(s, CREATE, shape, true)?;
+    super::sign_look::dress_new(s, id, p)?;
     if typing {
         s.select(|_, sel| sel.text = Some(crate::TextSel { shape: id, cell: Some((0, 0)), ..Default::default() }))?;
     }

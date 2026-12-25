@@ -27,7 +27,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rezeptseite einfügen",
             [],
             None,
-            "{rows?: 1-75 (default 3), x?, y?, width?} → {id}: a table with a picture cell on the left and sign text on the right of every row",
+            "{rows?: 1-75 (default 3), x?, y?, width?, look?: from signtext.look} → {id}: a table with a picture cell on the left and sign text on the right of every row",
             has_slide,
             create
         ),
@@ -87,6 +87,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let y = f64_param(p, "y").unwrap_or(((page.height - height) / 2.0).max(0.0));
     let shape = Shape { name: "Rezeptseite".into(), xfrm: Some(Xfrm::new(x, y, width, height)), kind: ShapeKind::Table(table), ..Default::default() };
     let id = super::insert::add_shape(s, CREATE, shape, true)?;
+    super::sign_look::dress_new(s, id, p)?;
     Ok(json!({"id": id}))
 }
 

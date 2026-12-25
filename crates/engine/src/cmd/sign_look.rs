@@ -1,5 +1,6 @@
 //! The look of sign text as one value: sizes, distances, frame and lettering without the words.
-//! Applied to other sign text it makes both look the same; the interface keeps such looks as presets.
+//! Applied to other sign text it makes both look the same; the interface keeps such looks as
+//! templates (Vorlagen).
 
 use deckcraft_model::text::{Align, RunProps};
 use deckcraft_model::{Fill, Shape, ShapeId, ShapeKind, SignArrangement, SignStyle, SignText};
@@ -98,7 +99,7 @@ fn shared<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 }
 
 fn unusable(error: impl std::fmt::Display) -> crate::EngineError {
-    bad(APPLY, format!("Das Preset ist nicht lesbar: {error}"))
+    bad(APPLY, format!("Die Vorlage ist nicht lesbar: {error}"))
 }
 
 /// A fill with a picture of its presentation, which no other one has.
@@ -235,9 +236,7 @@ fn for_arrangement(look: &Look, arrangement: SignArrangement) -> (Option<f64>, M
     }
 }
 
-fn apply(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = sign_text::selected(s, p, APPLY)?;
-    let given = p.get("look").ok_or_else(|| bad(APPLY, "missing `look`"))?;
+fn read(given: &Value) -> Result<Look> {
     let look: Look = serde_json::from_value(given.clone()).map_err(unusable)?;
     check_text(&look.text)?;
     if let Some(heading) = look.cover.as_ref().and_then(|cover| cover.heading.as_ref()) {
@@ -246,6 +245,39 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
     if ![&look.frame_fill, &look.background].into_iter().flatten().all(portable) {
         return Err(unusable("picture fill"));
     }
+    Ok(look)
+}
+
+/// Whether this build can read `look`.
+pub fn is_look(look: &Value) -> bool {
+    read(look).is_ok()
+}
+
+/// Give the object `id` just made the `look` its command got, as part of the same undo step. What
+/// the command says itself goes before the look.
+pub(super) fn dress_new(s: &mut Session, id: ShapeId, p: &Value) -> Result<()> {
+    let Some(mut look) = p.get("look").cloned() else { return Ok(()) };
+    if let Some(look) = look.as_object_mut() {
+        if let Some(framed) = p.get("framed") {
+            look.insert("framed".into(), framed.clone());
+            if framed == false {
+                look.remove("frameWidth");
+                look.remove("frameFill");
+            }
+        }
+        for key in ["pictureScale", "pictureGap", "wordSpacing", "lineSpacing", "cornerRadius", "frameWidth"] {
+            if p.get(key).is_some() {
+                look.remove(key);
+            }
+        }
+    }
+    apply(s, &json!({"id": id, "look": look})).map(|_| ())
+}
+
+fn apply(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = sign_text::selected(s, p, APPLY)?;
+    let given = p.get("look").ok_or_else(|| bad(APPLY, "missing `look`"))?;
+    let look = read(given)?;
     if first_sign(s.doc()?.shape(id).ok_or_else(|| no_look(APPLY))?).is_none() {
         return Err(no_look(APPLY));
     }
@@ -341,6 +373,32 @@ mod tests {
         assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(sign(&s, &to), before);
+    }
+
+    #[test]
+    fn a_new_object_takes_a_look_in_the_step_that_makes_it() {
+        let mut s = Session::with_new();
+        let from = create(&mut s, &json!({"text": "Apfel", "framed": true, "frameWidth": 3, "pictureScale": 2.0, "wordSpacing": 0.5}));
+        s.execute("format.size", &json!({"size": 30})).unwrap();
+        let look = s.execute(LOOK, &json!({"id": from})).unwrap();
+        for command in ["signtext.create", "signtable.create", "signcover.create"] {
+            let steps = s.doc().unwrap().history.undo.len();
+            let id = s.execute(command, &json!({"look": look})).unwrap()["id"].clone();
+            assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{command}");
+            let made = s.execute(LOOK, &json!({"id": id})).unwrap();
+            assert_eq!((&made["text"]["size"], &made["wordSpacing"]), (&look["text"]["size"], &look["wordSpacing"]), "{command}");
+        }
+        // What the command says itself wins.
+        let own = create(&mut s, &json!({"text": "Brot", "framed": false, "pictureScale": 1.0, "look": look}));
+        let made = sign(&s, &own).sign_text.unwrap();
+        assert!(!made.framed && made.picture_scale == 1.0 && made.word_spacing == 0.5);
+        let text_box = s.execute("shape.insert", &json!({"preset": "rect", "rect": [60, 60, 400, 100], "text": "Hund"})).unwrap()["id"].clone();
+        s.execute("signtext.convert", &json!({"id": text_box, "look": look})).unwrap();
+        let made = s.execute(LOOK, &json!({"id": text_box})).unwrap();
+        assert_eq!((&made["text"], &made["framed"], &made["frameWidth"]), (&look["text"], &look["framed"], &look["frameWidth"]));
+        let shapes = s.doc().unwrap().shapes().len();
+        assert!(s.execute("signtext.create", &json!({"look": {"shape": 1}})).is_err());
+        assert_eq!(s.doc().unwrap().shapes().len(), shapes);
     }
 
     /// Emphasis on single words is neither part of a look nor lost to one that says nothing about it.

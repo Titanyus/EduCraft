@@ -1309,7 +1309,7 @@ fn the_three_sign_objects_have_their_common_tools_in_the_same_places() {
         let corner = h.get_by_role_and_label(Role::Button, edit).rect().min;
         let mut found = Vec::new();
         for name in [
-            "Presets für Gebärdentext",
+            "Vorlagen für Gebärdentext",
             "Eigene Zuordnungen",
             "Drehwinkel auf 0° zurücksetzen",
             "In Einzelteile auflösen",
@@ -1338,13 +1338,13 @@ fn sign_presets_carry_the_values_to_another_presentation() {
     s.execute("format.size", &json!({"size": 28})).unwrap();
     let mut h = crate::test_harness::harness(s, Services::default());
     h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+    h.get_by_role_and_label(Role::Button, "Vorlagen für Gebärdentext").click();
     h.run_steps(3);
-    h.get_by_label("Name des Presets").click();
+    h.get_by_label("Name der Vorlage").click();
     h.run_steps(2);
     h.event(Event::Text("Klasse 3".into()));
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Werte als Preset speichern").click();
+    h.get_by_role_and_label(Role::Button, "Werte als Vorlage speichern").click();
     h.run_steps(3);
     let look = |h: &Harness<'static, SlideApp>| {
         let st = h.state().session.active().unwrap();
@@ -1355,7 +1355,7 @@ fn sign_presets_carry_the_values_to_another_presentation() {
     h.state_mut().run("signtext.create", json!({"text": "Milch", "width": 320, "x": 180, "y": 160})).unwrap();
     h.run_steps(3);
     if h.query_by_role_and_label(Role::Button, "Klasse 3").is_none() {
-        h.get_by_role_and_label(Role::Button, "Presets für Gebärdentext").click();
+        h.get_by_role_and_label(Role::Button, "Vorlagen für Gebärdentext").click();
         h.run_steps(3);
     }
     h.get_by_role_and_label(Role::Button, "Klasse 3").click();
@@ -1363,6 +1363,21 @@ fn sign_presets_carry_the_values_to_another_presentation() {
     assert_eq!(look(&h), ("Milch".into(), 1.5, Some(28.0)));
     let saved = h.state().ui.clone().sanitized();
     assert_eq!(saved.sign_presets.len(), 1, "the settings keep it");
+    // The star gives new objects the look, and an update keeps it.
+    h.get_by_role_and_label(Role::Button, "Vorlagen für Gebärdentext").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "„Klasse 3“ für neue Gebärdenobjekte verwenden").click();
+    h.run_steps(3);
+    h.state_mut().run("format.size", json!({"size": 40})).unwrap();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "„Klasse 3“ mit den Werten dieses Objekts aktualisieren").click();
+    h.run_steps(3);
+    h.key_press(egui::Key::Escape);
+    h.state_mut().run("signtext.create", json!({"text": "Saft"})).unwrap();
+    assert_eq!(look(&h), ("Saft".into(), 1.5, Some(40.0)));
+    // Presets saved before there were stars still load.
+    let old: crate::canvas::sign_presets::SignPreset = serde_json::from_value(json!({"name": "Alt", "look": {}})).unwrap();
+    assert!(!old.starred);
     h.state_mut().run("app.signPreset", json!({"remove": "Klasse 3"})).unwrap();
     assert!(h.state_mut().run("app.signPreset", json!({"apply": "Klasse 3"})).is_err());
 }

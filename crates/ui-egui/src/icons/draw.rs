@@ -1348,6 +1348,7 @@ fn draw_chrome_and_status(p: &Pen, icon: Icon) -> bool {
             }
         }
         I::Star => p.star((12.0, 12.8), 10.0, t(Y), Y),
+        I::StarOutline => p.star((12.0, 12.8), 10.0, N, K),
         I::Image => {
             p.rect((2.5, 4.0, 21.5, 20.0), 1.5, N, K);
             p.circle((16.0, 9.0), 1.8, N, K);

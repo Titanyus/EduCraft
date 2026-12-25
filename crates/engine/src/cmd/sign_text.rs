@@ -31,7 +31,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gebärdentext einfügen",
             [],
             None,
-            "{text?: without it an empty object opens for typing, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?: 0.25-4 (1 = 100 %), wordSpacing?: 0-4 (1 = 100 %), lineSpacing?: 0-4 (1 = 100 %), pictureGap?: 0-4 (from pictures to text, 0.25 = 25 %), annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}} → {id, unresolved}",
+            "{text?: without it an empty object opens for typing, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), x?, y?, width?, framed?, cornerRadius?: pt, frameWidth?: pt (line of the frame), pictureScale?: 0.25-4 (1 = 100 %), wordSpacing?: 0-4 (1 = 100 %), lineSpacing?: 0-4 (1 = 100 %), pictureGap?: 0-4 (from pictures to text, 0.25 = 25 %), annotations?: [{start,end,pictures:[{signId,media}]}], dictionary?, images?: object mapping sign IDs to embedded media IDs, assign?: {phrase,media}, look?: from signtext.look} → {id, unresolved}",
             has_slide,
             create
         ),
@@ -40,7 +40,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "In Gebärdentext umwandeln",
             [],
             None,
-            "{id?: a text box (an empty one opens for typing), framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?} → {id, unresolved}",
+            "{id?: a text box (an empty one opens for typing), framed?, library?: local image folder, alphabet?: pms|fingeralphabet (pictures for the initials of names, default pms), annotations?, dictionary?, images?, look?: from signtext.look} → {id, unresolved}",
             has_selection,
             convert
         ),
@@ -551,6 +551,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     layout_shape(s, &mut shape, sign, CREATE, true)?;
     set_frame_width(&mut shape, frame_width);
     let id = super::insert::add_shape(s, CREATE, shape, true)?;
+    super::sign_look::dress_new(s, id, p)?;
     if empty {
         start_typing(s, id)?;
     }
@@ -623,6 +624,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     layout_shape(s, &mut shape, sign, CONVERT, true)?;
     replace(s, shape, CONVERT)?;
+    super::sign_look::dress_new(s, id, p)?;
     if empty {
         start_typing(s, id)?;
     }
